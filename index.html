@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SelfShadowed</title>
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<style>
+  :root {
+    --bg: #404040; --panel: #303030; --line: #ababff; --text: #e6e7ea;
+    --dim: #ffffff; --accent: #ababff; --warn: #e39820; --bad: #e06c75; --ok: #6cc070;
+    --pad: 12px;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font: 13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+    background: var(--bg); color: var(--text);
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  header {
+    padding: 8px 14px; border-bottom: 1px solid var(--line);
+    display: flex; align-items: baseline; gap: 12px; flex: 0 0 auto;
+  }
+  header h1 { font-size: 14px; margin: 0; font-weight: 600; letter-spacing: .01em; }
+  header .sub { color: var(--dim); font-size: 12px; }
+  main { flex: 1 1 auto; display: flex; min-height: 0; }
+
+  aside {
+    width: 340px; flex: 0 0 340px; border-right: 1px solid var(--line);
+    overflow-y: auto; padding: var(--pad); background: var(--panel);
+  }
+  details {
+    border: 1px solid var(--line); border-radius: 6px;
+    margin: 0 0 12px; overflow: hidden;
+  }
+  details > summary {
+    color: var(--dim); font-size: 11px; text-transform: uppercase; letter-spacing: .07em;
+    cursor: pointer; list-style: none; display: flex; align-items: center; gap: 6px;
+    padding: 8px 10px;
+  }
+  details > summary::-webkit-details-marker { display: none; }
+  details > summary:hover { background: #ffffff10; }
+  details > summary::after { content: '▸'; margin-left: auto; transition: transform .15s; }
+  details[open] > summary::after { transform: rotate(90deg); }
+  details > .body { padding: 0 10px 10px; }
+
+  .row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+  .row label { flex: 0 0 130px; color: var(--dim); }
+  .row .unit { color: var(--dim); font-size: 12px; }
+  .row[hidden] { display: none; }
+  input[type=number], select {
+    background: #12131a; color: var(--text); border: 1px solid var(--line);
+    border-radius: 4px; padding: 3px 6px; font: inherit; width: 100%;
+  }
+  input[type=number] { width: 80px; }
+  button {
+    background: #262933; color: var(--text); border: 1px solid var(--line);
+    border-radius: 5px; padding: 6px 10px; font: inherit; cursor: pointer;
+  }
+  button:hover { background: #30343f; }
+  button:disabled { opacity: .4; cursor: default; }
+  button.primary { background: var(--accent); color: #10131a; border-color: var(--accent); font-weight: 600; }
+  button.primary:hover { filter: brightness(1.08); }
+  .buttons { display: flex; gap: 6px; flex-wrap: wrap; }
+  label.check { color: var(--dim); display: flex; align-items: center; gap: 5px; cursor: pointer; margin: 6px 0; }
+  .hint { color: var(--dim); opacity: .75; font-size: 12px; margin: 4px 0; }
+
+  #drop {
+    border: 1px dashed var(--line); border-radius: 6px; padding: 14px;
+    text-align: center; color: var(--dim); cursor: pointer;
+  }
+  #drop.over { border-color: var(--accent); color: var(--accent); }
+  .samples { display: flex; gap: 6px; margin-top: 8px; }
+  .samples button { flex: 1 1 0; padding: 4px; font-size: 12px; }
+
+  #warnings { margin: 0; padding-left: 18px; color: var(--warn); font-size: 12px; }
+  #warnings:empty::before { content: 'None.'; color: var(--dim); margin-left: -18px; }
+
+  section.preview { flex: 1 1 auto; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .viewbar {
+    display: flex; gap: 6px; align-items: center;
+    padding: 6px 10px; border-bottom: 1px solid var(--line); flex: 0 0 auto; flex-wrap: wrap;
+  }
+  .viewbar .spacer { flex: 1 1 auto; }
+  .viewbar select { width: auto; }
+  .viewbar [hidden] { display: none; }
+  .seg { display: flex; border: 1px solid var(--line); border-radius: 5px; overflow: hidden; }
+  .seg button { border: 0; border-radius: 0; padding: 4px 10px; }
+  .seg button[aria-pressed=true] { background: var(--accent); color: #10131a; font-weight: 600; }
+  .viewhint { color: var(--dim); opacity: .75; font-size: 12px; }
+
+  .stage {
+    flex: 1 1 auto; min-height: 0; position: relative; overflow: auto;
+    background: repeating-conic-gradient(#191b21 0% 25%, #1d1f26 0% 50%) 50% / 16px 16px;
+  }
+  .stage canvas { display: block; margin: 14px auto; box-shadow: 0 2px 18px #0008; }
+  .stage canvas.free { box-shadow: none; margin: 0; }
+
+  footer {
+    flex: 0 0 auto; border-top: 1px solid var(--line); padding: 6px 12px;
+    display: flex; gap: 18px; align-items: center; color: var(--dim);
+    font-variant-numeric: tabular-nums; font-size: 12px; flex-wrap: wrap;
+  }
+  footer b { color: var(--text); font-weight: 600; }
+  #status { margin-left: auto; }
+  .warn { color: var(--warn); } .bad { color: var(--bad); }
+</style>
+</head>
+<body>
+<header>
+  <h1>SelfShadowed</h1>
+  <span class="sub">walls that cast an image as their shadow — laser-cut, bent, slotted into a ground sheet</span>
+</header>
+<main>
+<aside>
+  <details open>
+    <summary>Image</summary>
+    <div class="body">
+      <div id="drop">Drop an image, or click to choose<input id="file" type="file" accept="image/*" hidden></div>
+      <div class="samples">
+        <button data-sample="star">Star</button><button data-sample="blobs">Blobs</button>
+        <button data-sample="rings">Rings</button><button data-sample="text">Text</button>
+      </div>
+      <div class="row"><label for="widthMm">Plan width</label><input id="widthMm" type="number" step="5" min="20"><span class="unit">mm</span></div>
+      <div class="row"><label for="maxDim">Resolution</label><input id="maxDim" type="number" step="50" min="100" max="1200"><span class="unit">px</span></div>
+      <div class="row"><label for="threshold">Threshold</label><input id="threshold" type="number" step="0.05" min="0.05" max="0.95"></div>
+      <label class="check"><input id="invert" type="checkbox"> Invert (white is shadow)</label>
+      <div class="row"><label for="despeckleMm2">Despeckle</label><input id="despeckleMm2" type="number" step="1" min="0"><span class="unit">mm²</span></div>
+      <div class="row"><label for="blurPx">Edge smoothing</label><input id="blurPx" type="number" step="0.2" min="0"><span class="unit">px</span></div>
+    </div>
+  </details>
+
+  <details open>
+    <summary>Light</summary>
+    <div class="body">
+      <div class="row"><label for="lightType">Type</label>
+        <select id="lightType"><option value="point">Point (a lamp)</option><option value="dir">Directional (the sun)</option></select></div>
+      <div class="row" data-light="point"><label for="lightX">X</label><input id="lightX" type="number" step="5"><span class="unit">mm from left</span></div>
+      <div class="row" data-light="point"><label for="lightY">Y</label><input id="lightY" type="number" step="5"><span class="unit">mm from top</span></div>
+      <div class="row" data-light="point"><label for="lightZ">Height</label><input id="lightZ" type="number" step="5" min="1"><span class="unit">mm</span></div>
+      <div class="row" data-light="dir"><label for="lightAz">Azimuth</label><input id="lightAz" type="number" step="5"><span class="unit">° (0 = top, 90 = right)</span></div>
+      <div class="row" data-light="dir"><label for="lightElev">Elevation</label><input id="lightElev" type="number" step="1" min="1" max="89"><span class="unit">°</span></div>
+      <p class="hint" data-light="point">Shift-click the plan to move the light there.</p>
+    </div>
+  </details>
+
+  <details open>
+    <summary>Walls</summary>
+    <div class="body">
+      <div class="row"><label for="minH">Min height</label><input id="minH" type="number" step="0.5" min="0.5"><span class="unit">mm</span></div>
+      <div class="row"><label for="maxH">Max height</label><input id="maxH" type="number" step="5" min="1"><span class="unit">mm</span></div>
+      <div class="row"><label for="smoothMm">Height smoothing</label><input id="smoothMm" type="number" step="0.5" min="0"><span class="unit">mm</span></div>
+      <div class="row"><label for="minRunMm">Min strip length</label><input id="minRunMm" type="number" step="1" min="1"><span class="unit">mm</span></div>
+      <div class="row"><label for="bridgeGapMm">Bridge gaps under</label><input id="bridgeGapMm" type="number" step="0.5" min="0"><span class="unit">mm</span></div>
+      <div class="row"><label for="maxStripMm">Max strip length</label><input id="maxStripMm" type="number" step="10" min="20"><span class="unit">mm</span></div>
+      <label class="check"><input id="frameWalls" type="checkbox"> Frame walls (where black meets the image edge)</label>
+    </div>
+  </details>
+
+  <details>
+    <summary>Material &amp; machine</summary>
+    <div class="body">
+      <div class="row"><label for="wallT">Wall thickness</label><input id="wallT" type="number" step="0.1" min="0.1"><span class="unit">mm</span></div>
+      <div class="row"><label for="groundT">Ground thickness</label><input id="groundT" type="number" step="0.1" min="0.1"><span class="unit">mm</span></div>
+      <div class="row"><label for="groundMargin">Ground margin</label><input id="groundMargin" type="number" step="1" min="0"><span class="unit">mm</span></div>
+      <div class="row"><label for="kerf">Kerf</label><input id="kerf" type="number" step="0.01" min="0"><span class="unit">mm</span></div>
+      <div class="row"><label for="slotClear">Slot clearance</label><input id="slotClear" type="number" step="0.05" min="0"><span class="unit">mm</span></div>
+      <div class="row"><label for="sheetW">Stock width</label><input id="sheetW" type="number" step="10" min="50"><span class="unit">mm</span></div>
+      <div class="row"><label for="sheetH">Stock height</label><input id="sheetH" type="number" step="10" min="30"><span class="unit">mm</span></div>
+      <div class="row"><label for="sheetMargin">Stock margin</label><input id="sheetMargin" type="number" step="1" min="0"><span class="unit">mm</span></div>
+      <div class="row"><label for="partGap">Part gap</label><input id="partGap" type="number" step="0.5" min="0"><span class="unit">mm</span></div>
+    </div>
+  </details>
+
+  <details>
+    <summary>Tabs &amp; bends</summary>
+    <div class="body">
+      <div class="row"><label for="tabW">Tab width</label><input id="tabW" type="number" step="0.5" min="1"><span class="unit">mm</span></div>
+      <div class="row"><label for="tabSpacing">Tab spacing</label><input id="tabSpacing" type="number" step="5" min="5"><span class="unit">mm</span></div>
+      <div class="row"><label for="foldMm">Fold-over length</label><input id="foldMm" type="number" step="0.5" min="0"><span class="unit">mm</span></div>
+      <div class="row"><label for="minTabs">Min tabs per strip</label><input id="minTabs" type="number" step="1" min="1"></div>
+      <div class="row"><label for="maxTabTurnDeg">Max turn under a tab</label><input id="maxTabTurnDeg" type="number" step="1" min="1"><span class="unit">°</span></div>
+      <div class="row"><label for="tabEndMargin">Tab end margin</label><input id="tabEndMargin" type="number" step="0.5" min="0"><span class="unit">mm</span></div>
+      <div class="row"><label for="cornerDeg">Bend at turns over</label><input id="cornerDeg" type="number" step="5" min="10"><span class="unit">°</span></div>
+      <div class="row"><label for="notchMm">Bend notch</label><input id="notchMm" type="number" step="0.1" min="0.1"><span class="unit">mm</span></div>
+      <p class="hint">Edit tabs in the Plan or Strips view: drag a tab along its wall, double-click a wall to add one, right-click a tab (or select it and press Delete) to remove it.</p>
+      <div class="buttons"><button id="resetTabs">Reset all tabs</button><button id="resetStripTabs" disabled>Reset this strip's tabs</button></div>
+    </div>
+  </details>
+
+  <details>
+    <summary>Assembly aids</summary>
+    <div class="body">
+      <label class="check"><input id="partNumbers" type="checkbox"> Part numbers (strips, ground, joins)</label>
+      <label class="check"><input id="arrows" type="checkbox"> Orientation arrows</label>
+      <label class="check"><input id="bendLines" type="checkbox"> Bend lines</label>
+      <div class="row"><label for="labelMm">Label height</label><input id="labelMm" type="number" step="0.5" min="1"><span class="unit">mm</span></div>
+      <p class="hint">All of these go on the engrave layer (green; DXF layer ENGRAVE).</p>
+    </div>
+  </details>
+
+  <details open>
+    <summary>Export</summary>
+    <div class="body">
+      <div class="buttons">
+        <button id="exportSVG" class="primary" disabled>SVG (all sheets)</button>
+        <button id="exportDXF" disabled>DXF (all sheets)</button>
+        <button id="guide" disabled>Assembly guide</button>
+      </div>
+      <p class="hint">Paths are already offset for the kerf. Cut green (engrave), then blue (slots), then red (outlines).</p>
+    </div>
+  </details>
+
+  <details open>
+    <summary>Warnings</summary>
+    <div class="body"><ul id="warnings"></ul></div>
+  </details>
+</aside>
+
+<section class="preview">
+  <div class="viewbar">
+    <div class="seg" id="views">
+      <button data-view="plan" aria-pressed="true">Plan</button>
+      <button data-view="shadow">Shadow check</button>
+      <button data-view="3d">3D</button>
+      <button data-view="strips">Strips</button>
+      <button data-view="sheets">Sheets</button>
+    </div>
+    <select id="planColor" title="Color the walls by"><option value="height">Color: height</option><option value="turn">Color: tab-ability</option></select>
+    <select id="sheetPick" hidden></select>
+    <span class="viewhint" id="viewHint"></span>
+    <span class="spacer"></span>
+  </div>
+  <div class="stage" id="stage"><canvas id="canvas"></canvas></div>
+</section>
+</main>
+<footer>
+  <span>IoU <b id="sIoU">–</b></span>
+  <span>missed <b id="sMissed">–</b></span>
+  <span>extra <b id="sExtra">–</b></span>
+  <span>strips <b id="sStrips">–</b></span>
+  <span>length <b id="sLength">–</b></span>
+  <span>tallest <b id="sMaxH">–</b></span>
+  <span>tabs <b id="sTabs">–</b></span>
+  <span>sheets <b id="sSheets">–</b></span>
+  <span id="status">loading…</span>
+</footer>
+<script type="module" src="src/app.js"></script>
+</body>
+</html>

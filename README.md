@@ -1,0 +1,151 @@
+# SelfShadowed
+
+An HTML5 app that turns a black-and-white image into a laser-cut kit of thin metal walls.
+Stood on a ground sheet and lit by one light, the walls' shadows fill in the image's black.
+
+- A **wall** stands on each edge of the black that faces the light.
+- Each wall's **height** is set so its shadow reaches exactly to the far side of the black,
+  along the ray from the light. It uses similar triangles, ported from
+  `reference scripts/shadow2Height.m`.
+- The walls are cut flat as **strips** of thin sheet metal. You bend each strip by hand to
+  follow its edge, push its **tabs** through **slots** in the ground sheet, and fold the
+  tabs flat underneath.
+
+## Running it
+
+Browsers block ES module imports from `file://`, so the app has to be served. No installs
+are needed:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File serve.ps1
+```
+
+then open:
+
+- <http://localhost:8080/> for the app
+- <http://localhost:8080/verify.html> for the verification harness
+
+## The light
+
+- **Point** (a lamp): its position in mm from the image's top-left corner, plus its height
+  above the ground sheet's top face. It can sit outside the image. Shift-click the plan to
+  move it.
+- **Directional** (the sun): an azimuth, the bearing toward the light on the plan (0° = toward
+  the top of the image, 90° = toward the right), and an elevation.
+
+The walls only cast the right shadow from this light, so a point light has to be placed
+where the guide says.
+
+## Views
+
+- **Plan:** the image's black in gray, with every wall colored by height. The other coloring
+  is tab-ability: green where the wall is straight enough for a tab, red where it is not. It
+  also shows the tabs, the bends (circles) and each strip's number at its start.
+- **Shadow check:** the shadow the finished walls really cast, compared with the image.
+  - Gray is shaded as wanted, red is black the walls miss, and blue is shade where the
+    image is white.
+  - The footer's IoU scores the match (1 = perfect).
+  - The check is exact for the floor: a floor point is dark when anything blocks its view
+    of the light, so the floor shadow is the union of every wall's own shadow.
+- **3D:** the walls on the ground with their shadows. Drag to orbit, wheel to zoom.
+- **Strips:** every strip flat, as it will be cut.
+  - It shows the strip's tabs, its bend notches and its engraving.
+  - A red band below the floor line marks where no tab can go.
+- **Sheets:** the ground sheet and the stock sheets, with the strips packed onto them.
+
+## Tabs
+
+Tabs are rigid and straight, and the wall cannot curve across one. So tabs are never
+placed:
+
+- where the wall turns more than *Max turn under a tab* across a tab's width, or
+- on a bend.
+
+The automatic layout spaces them evenly. Each tab moves to the nearest acceptable spot, and
+any tab that has no acceptable spot is skipped with a warning.
+
+You can edit the tabs in the Plan or Strips view:
+
+- **Move:** drag a tab along its wall.
+- **Add:** double-click a wall.
+- **Remove:** right-click a tab, or select it and press Delete.
+
+Edited tabs are outlined. They are kept even on a bad spot, but flagged in red. *Reset this
+strip's tabs* and *Reset all tabs* restore the automatic layout.
+
+## Making it
+
+| Setting | Meaning |
+|---|---|
+| Min height | Walls lower than this are left out. Their shadow is lost, and the shadow check shows where. |
+| Max height | Taller walls are capped, so their shadows fall short. |
+| Min strip length | Shorter walls are left out. The default fits one tab. |
+| Bridge gaps under | A dip in a wall shorter than this is filled at the min height, so the wall is not cut in two. |
+| Max strip length | Longer walls are split. Both ends of a split get the same join number (J1, J2, ...), and so do the two ends of a wall that closes on itself. |
+| Frame walls | Walls along the image's edge, where the black touches it. Without them, black touching the edge can only be shaded from inside. |
+| Bend at turns over | Turns sharper than this get a V notch top and bottom, so the fold lands in the right place. Optional engraved bend lines join each pair. |
+| Fold-over length | How much of each tab sticks out under the ground sheet, to fold flat. |
+| Kerf | Beam width. Exported paths are already offset by it: outlines grow by half a kerf and slots shrink by half a kerf. Turn kerf compensation off in your laser software. |
+| Slot clearance | How much bigger than the tab each slot is, in each direction. |
+
+The walls stand centered on the boundary. The strip's engraved face (the face up in the cut
+file) faces the shadow. So the numbers are hidden from the light, and the arrow points the
+way the wall runs on the ground sheet.
+
+## Export
+
+- **SVG or DXF:** one file per sheet (the ground sheet and every stock sheet of strips), in
+  true millimeters. There are three layers, which should be cut in this order:
+  1. engrave (green; DXF layer `ENGRAVE`): part numbers, arrows, bend lines
+  2. inner (blue; `INNER`): the ground sheet's slots
+  3. outline (red; `OUTLINE`): last, so no part drops out before its holes are cut
+
+  DXF is AutoCAD R12 with a millimeter hint.
+- **Assembly guide:** a printable page with the steps, where to put the light, a numbered
+  plan and a table of strips.
+
+## Running the tests
+
+```powershell
+powershell -ExecutionPolicy Bypass -File run-tests.ps1
+```
+
+This serves the repo, loads the harness in headless Chrome or Edge, and prints every check.
+It exits 0 if all pass, 1 if any fail, and 2 if it cannot run. To run some sections only,
+name them (the names are in `tests/index.js`):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File run-tests.ps1 -Only core.tabs,pipeline
+```
+
+With Node or Deno installed, `node run-tests.mjs` runs the same checks.
+
+## Layout
+
+```
+index.html      app shell
+verify.html     harness shell
+run-tests.ps1   headless runner, no installs (Chrome or Edge)
+run-tests.mjs   headless runner (node/deno)
+serve.ps1       zero-install static server
+src/
+  app.js        UI wiring, the only file that touches the DOM
+  app/          samples, 3D preview
+  worker.js     runs pipeline.js off the main thread, caching the geometry stage
+  pipeline.js   image -> mask -> boundaries -> heights | strips -> tabs -> sheets -> check
+  shim/         image resize and blur (from HalftoneCuttable)
+  core/         one module per stage, plus SVG, DXF, labels, guide
+tests/          one module per area; runner.js has no DOM, report.js paints
+docs/architecture.md   the geometry and invariants; read before changing core/
+reference scripts/     the MATLAB prototype
+```
+
+## Future features
+
+- **Halftoning by perforating the walls.** Holes let light through the walls, so the
+  shadows get grays as well as black and white. The strip model keeps its outline separate
+  from its inner cuts, so perforations can be added as inner cuts on the strip sheets.
+- Correcting heights for walls that shade other walls.
+- Putting the wall thickness on the shadow side rather than centering it.
+- A post or holder for the light.
+- Nesting strips more tightly than shelf packing does.

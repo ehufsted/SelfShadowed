@@ -1,0 +1,76 @@
+// pipeline.js end to end. The acceptance test the app exists for: the walls it
+// builds, cast by the light, shade the image's black -- measured by the shadow
+// check's IoU, from the walls as built (minH, dropped strips, smoothing and all).
+
+import { check, section, num, maskOf, plain } from './runner.js';
+import { runPipeline, geometryFromMask, buildKit } from '../src/pipeline.js';
+import { generateSample } from '../src/app/samples.js';
+import { withDefaults, maxStripLength } from '../src/core/units.js';
+import { chordTurn } from '../src/core/geometry.js';
+import { cornerSpan } from '../src/core/corners.js';
+
+export function run() {
+  section('pipeline', 'End to end: the walls shade the black (IoU), the kit is consistent (one slot per tab, nothing on a bend, every strip fits the stock), and the run is deterministic.');
+
+  // exact fixtures first
+  const band = maskOf(100, 40, 1, (x, y) => x >= 30 && x < 60 && y >= 5 && y < 35);
+  const kb = buildKit(geometryFromMask(band, { ...plain, lightX: -50, lightY: 20, lightZ: 100 }), { ...plain, lightX: -50, lightY: 20, lightZ: 100 });
+  check('a black rectangle lit from the side: IoU > 0.95', kb.score.iou > 0.95, `IoU ${num(kb.score.iou)}, missed ${num(kb.score.missed)}, extra ${num(kb.score.extra)}`);
+
+  const ringS = { ...plain, lightX: 50, lightY: 50, lightZ: 100 };
+  const ring = maskOf(100, 100, 1, (x, y) => { const r = Math.hypot(x - 50, y - 50); return r >= 20 && r < 35; });
+  const kr = buildKit(geometryFromMask(ring, ringS), ringS);
+  check('an annulus lit from above its center: one closed wall, IoU > 0.95', kr.runs.length === 1 && kr.runs[0].joinStart === kr.runs[0].joinEnd && kr.score.iou > 0.95,
+    `${kr.runs.length} strip(s), IoU ${num(kr.score.iou)}`);
+
+  // the procedural samples, with the app's defaults
+  for (const [kind, min] of [['star', 0.9], ['blobs', 0.9], ['rings', 0.85]]) {
+    for (const lightType of ['point', 'dir']) {
+      const s = { lightType };
+      const out = runPipeline(generateSample(kind), s);
+      check(`${kind}, ${lightType} light: IoU > ${min}`, out.score.iou > min,
+        `IoU ${num(out.score.iou)}, missed ${num(out.score.missed)}, extra ${num(out.score.extra)}; ${out.runs.length} strips, ${out.stats.tabs} tabs, ${out.sheets.length} sheets`);
+    }
+  }
+
+  const s = withDefaults({});
+  const out = runPipeline(generateSample('star'), {});
+  const allTabs = out.runs.flatMap((r) => r.tabs);
+  check('one ground slot per tab', out.sheets[0].inner.length === allTabs.length, `${out.sheets[0].inner.length} slots, ${allTabs.length} tabs`);
+  check('the star\'s inner corner inside a lit wall is found as a bend', out.stats.corners >= 1, `${out.stats.corners} bend(s)`);
+  // a square white hole in black, light above its center: one wall all the way
+  // round the hole, folded at its four corners
+  const sqS = { ...plain, lightX: 50, lightY: 50, lightZ: 100, blurPx: 0.8 };
+  const sq = maskOf(100, 100, 1, (x, y) => Math.max(Math.abs(x - 50), Math.abs(y - 50)) >= 15 && Math.max(Math.abs(x - 50), Math.abs(y - 50)) < 30, 0.8);
+  const ks = buildKit(geometryFromMask(sq, sqS), sqS);
+  const r0k = ks.runs[0];
+  const peak = r0k ? Math.max(...Array.from(r0k.s, (u) => chordTurn(r0k, u, cornerSpan(1), 2))) : 0;
+  check('a square hole lit from above: one wall round it, bent at its 4 corners', ks.runs.length === 1 && ks.stats.corners === 4 && ks.score.iou > 0.95,
+    `${ks.runs.length} strip(s), ${ks.stats.corners} bends, peak turn ${num(peak, 1)} deg, L ${num(r0k && r0k.L, 1)}, IoU ${num(ks.score.iou)}`);
+  const offBend = [...out.runs, ...ks.runs].every((r) => r.tabs.every((t) => r.corners.every((c) => Math.abs(t.u - c.u) >= s.tabW / 2)));
+  check('no tab sits on a bend', offBend && ks.runs[0].tabs.length >= 4, `${ks.runs[0].tabs.length} tabs on the square`);
+  check('every auto tab is acceptable', allTabs.every((t) => t.ok), `${allTabs.filter((t) => !t.ok).length} flagged`);
+  check('every strip fits the stock length', out.runs.every((r) => r.L <= maxStripLength(s) + 1e-9));
+  check('every strip is on a sheet, once', out.sheets.slice(1).reduce((a, sh) => a + sh.places.length, 0) === out.runs.length);
+  check('every sheet but the ground fits the stock', out.sheets.slice(1).every((sh) => sh.W <= s.sheetW && sh.H <= s.sheetH));
+
+  const again = runPipeline(generateSample('star'), {});
+  check('deterministic: the same image and settings give identical sheets', JSON.stringify(again.sheets) === JSON.stringify(out.sheets));
+
+  // tab edits survive a re-run
+  const r0 = out.runs[0];
+  const want = [r0.L / 3, (2 * r0.L) / 3];
+  const edited = runPipeline(generateSample('star'), { tabEdits: { [r0.id]: { L: r0.L, s: want } } });
+  const e0 = edited.runs.find((r) => r.id === r0.id);
+  check('an edit to one strip\'s tabs is applied on the next run', e0.tabs.length === 2 && e0.tabs.every((t, i) => Math.abs(t.u - want[i]) < 1e-9 && t.manual));
+  check('...and leaves the other strips alone', edited.runs.filter((r) => r.id !== r0.id).every((r, i) =>
+    JSON.stringify(r.tabs) === JSON.stringify(out.runs.filter((q) => q.id !== r0.id)[i].tabs)));
+
+  // frame walls: black against the left edge, light from the left
+  const edge = maskOf(100, 60, 1, (x, y) => x < 25 && y > 10 && y < 50);
+  const es = { ...plain, lightType: 'dir', lightAz: 270, lightElev: 40 };
+  const off = buildKit(geometryFromMask(edge, es), { ...es, frameWalls: false });
+  const on = buildKit(geometryFromMask(edge, es), { ...es, frameWalls: true });
+  check('black touching the edge, frame walls off: no wall can shade it', off.score.missed > 0.9, `missed ${num(off.score.missed)}`);
+  check('...frame walls on: a wall along the edge does', on.score.iou > 0.9, `IoU ${num(on.score.iou)}`);
+}

@@ -1,0 +1,147 @@
+// The whole chain, DOM-free: settings + pixels -> walls, strips, sheets, check.
+// worker.js wraps it; the harness calls it directly.
+//
+// Two stages, so the app can re-run the second alone (moving a tab must not
+// re-trace the image):
+//
+//   computeGeometry   image -> mask -> boundary loops -> heights along them
+//   buildKit          heights -> strips -> corners, tabs -> flat outlines,
+//                     ground slots, packed sheets -> the shadow check
+
+import { withDefaults } from './core/units.js';
+import { buildMask } from './core/mask.js';
+import { traceBoundaries } from './core/boundaries.js';
+import { makeLight, boundaryHeights, smoothHeights } from './core/shadowHeight.js';
+import { buildStrips } from './core/segments.js';
+import { findCorners } from './core/corners.js';
+import { placeTabs, tabTurnAt } from './core/tabs.js';
+import { buildStrip } from './core/strip.js';
+import { buildGround } from './core/groundSheet.js';
+import { packShelves } from './core/packing.js';
+import { renderShadow, compareShadow } from './core/shadowRender.js';
+
+/** The settings computeGeometry depends on; anything else only needs buildKit. */
+export const GEOMETRY_KEYS = [
+  'widthMm', 'maxDim', 'threshold', 'invert', 'despeckleMm2', 'blurPx',
+  'lightType', 'lightX', 'lightY', 'lightZ', 'lightAz', 'lightElev',
+  'maxH', 'smoothMm',
+];
+export const geometryKey = (s) => JSON.stringify(GEOMETRY_KEYS.map((k) => s[k]));
+
+/** Boundary sample spacing: half a millimeter, or finer on a fine raster. */
+export const sampleStep = (dpx) => Math.min(0.5, dpx);
+
+/** Image -> plan mask and boundary loops with their wall heights. */
+export function computeGeometry(rgba, settings, onProgress = () => {}) {
+  const s = withDefaults(settings);
+  onProgress('mask');
+  const M = buildMask(rgba, s);
+  return geometryFromMask(M, s, onProgress);
+}
+
+/** The same, from a mask already built (tests build exact ones). */
+export function geometryFromMask(M, settings, onProgress = () => {}) {
+  const s = withDefaults(settings);
+  const step = sampleStep(M.dpx);
+  onProgress('boundaries');
+  const loops = traceBoundaries(M, step, 0);
+  const light = makeLight(s);
+  onProgress('heights');
+  let capped = 0;
+  for (const loop of loops) {
+    const { h, t } = boundaryHeights(M, light, loop.xs, loop.ys);
+    loop.rawH = h;
+    loop.t = t;
+    const sm = smoothHeights(h, loop.step, s.smoothMm);
+    for (let i = 0; i < sm.length; i++) if (sm[i] > s.maxH) { sm[i] = s.maxH; capped++; }
+    loop.h = sm;
+  }
+  return { M, loops, light, step, capped };
+}
+
+/** Heights -> the kit and its check. */
+export function buildKit(geom, settings, onProgress = () => {}) {
+  const s = withDefaults(settings);
+  const { M, loops, light, step } = geom;
+  const warnings = [];
+  if (geom.capped) warnings.push(`walls capped at the max height (${geom.capped} points): their shadows fall short`);
+
+  onProgress('strips');
+  const { strips: runs, dropped } = buildStrips(M, loops, s);
+  if (dropped) warnings.push(`${dropped} wall${dropped > 1 ? 's' : ''} shorter than the min strip length left out`);
+
+  onProgress('tabs');
+  let editsDropped = 0;
+  const flats = [];
+  for (const run of runs) {
+    run.corners = findCorners(run, M.dpx, s.cornerDeg, s.notchMm);
+    const t = placeTabs(run, s, run.corners);
+    run.tabs = t.tabs;
+    if (t.editDropped) editsDropped++;
+    warnings.push(...t.warnings);
+    run.turn = Float64Array.from(run.s, (u) => tabTurnAt(run, u, s));
+    const flat = buildStrip(run, run.tabs, run.corners, s);
+    warnings.push(...flat.warnings);
+    flats.push(flat);
+  }
+  if (editsDropped) warnings.push(`tab edits on ${editsDropped} strip${editsDropped > 1 ? 's' : ''} no longer fit and were reset`);
+
+  onProgress('ground');
+  const ground = buildGround(M, runs, s);
+  warnings.push(...ground.warnings);
+
+  onProgress('packing');
+  const items = flats.map((f) => ({ id: f.id, w: f.bbox.x1 - f.bbox.x0, h: f.bbox.y1 - f.bbox.y0 }));
+  const packed = packShelves(items, s);
+  const byId = new Map(flats.map((f) => [f.id, f]));
+  const runById = new Map(runs.map((r) => [r.id, r]));
+  const sheets = [ground];
+  packed.sheets.forEach((ps, k) => {
+    const sheet = {
+      name: `strips-${k + 1}`, kind: 'strips', W: ps.W, H: ps.H, oversize: ps.oversize,
+      outlines: [], inner: [], engrave: [], places: [],
+    };
+    for (const p of ps.places) {
+      const f = byId.get(p.id);
+      const dx = p.x - f.bbox.x0, dy = p.y - f.bbox.y0;
+      const mv = (P) => ({ xs: P.xs.map((x) => x + dx), ys: P.ys.map((y) => y + dy) });
+      sheet.outlines.push(mv(f.cut));
+      sheet.engrave.push(...f.engrave.map(mv));
+      sheet.places.push({ id: p.id, dx, dy });
+      runById.get(p.id).sheet = sheets.length;
+    }
+    if (ps.oversize) warnings.push(`strip ${ps.places[0].id} does not fit the stock sheet`);
+    sheets.push(sheet);
+  });
+  if (ground.W > s.sheetW + 1e-9 || ground.H > s.sheetH + 1e-9) {
+    warnings.push(`the ground sheet (${ground.W.toFixed(0)} x ${ground.H.toFixed(0)} mm) is bigger than the stock sheet`);
+  }
+
+  onProgress('shadow check');
+  const shadow = renderShadow(runs, light, M);
+  const score = compareShadow(shadow, M.dark);
+
+  let total = 0, maxWall = 0, nTabs = 0, bad = 0;
+  for (const r of runs) {
+    total += r.L;
+    for (const v of r.h) maxWall = Math.max(maxWall, v);
+    nTabs += r.tabs.length;
+    bad += r.tabs.filter((t) => !t.ok).length;
+  }
+  return {
+    plan: { w: M.w, h: M.h, dpx: M.dpx, W: M.W, H: M.H },
+    dark: M.dark,
+    loops: loops.map((l) => ({ xs: l.xs, ys: l.ys, h: l.h, border: l.border })),
+    light, runs, flats, sheets, shadow, score, warnings,
+    stats: {
+      strips: runs.length, lengthMm: total, maxWallMm: maxWall, tabs: nTabs, badTabs: bad,
+      sheets: sheets.length, corners: runs.reduce((a, r) => a + r.corners.length, 0),
+    },
+  };
+}
+
+/** Both stages. */
+export function runPipeline(rgba, settings, opts = {}) {
+  const geom = computeGeometry(rgba, settings, opts.onProgress);
+  return buildKit(geom, settings, opts.onProgress);
+}

@@ -1,0 +1,99 @@
+# SelfShadowed architecture
+
+Read this before changing `src/core/`. Each section states an invariant that the harness
+(`tests/`) checks.
+
+## Coordinates
+
+- **Plan:** mm, origin at the image's top-left, x right, y **down** (as the image and SVG
+  run). Raster pixel (i, j) covers [i, i+1) × [j, j+1) px, with its sample at the center.
+  mm = px · dpx.
+- **Heights:** z, in mm up from the ground sheet's top face. A point light is
+  (lightX, lightY, lightZ) in plan coordinates. A directional light's azimuth is the
+  bearing toward the light (0 = toward the top of the image, 90 = toward the right).
+- **Strip:** x = u, the arc length along the wall, and y = −height. The floor line is
+  y = 0, and tabs hang below it to y = groundT + foldMm.
+- **Sheets:** mm, shifted so every cut path starts at 0 or more.
+- **3D view:** right-handed, X = x, Y = −y, Z = z.
+
+## Pipeline
+
+`computeGeometry` is the slow stage. The worker caches it, keyed on `GEOMETRY_KEYS`, so
+editing tabs re-runs only `buildKit`.
+
+| Stage | Module | Invariant |
+|---|---|---|
+| mask | `core/mask.js` | Gray → threshold → despeckle black, then white → FIELD (1 = white), Gaussian-blurred. |
+| boundaries | `core/boundaries.js` | The field's 0.5 contour, simplified, smoothed over about a pixel, and resampled to `step`. Points on the raster edge are flagged `border`. |
+| heights | `core/shadowHeight.js` | Ray-march from each point away from the light to where the field climbs back through **0.5** (bisected). |
+| strips | `core/segments.js` | Walls are the stretches with h ≥ minH: short gaps are bridged, short walls dropped, long ones split with joins. **White is on the left** of every wall. |
+| bends | `core/corners.js` | Total heading change over a window of 8 px (at least 2 mm); a bend is declared where it peaks over cornerDeg, at the turn-weighted centroid. |
+| tabs | `core/tabs.js` | A tab never sits where the turn across it exceeds maxTabTurnDeg, nor on a bend. User edits replace the auto layout and are validated. |
+| flat strip | `core/strip.js` | The outline's area equals L·h + tabs − chamfers − notches, exactly. The cut path is grown by kerf/2. |
+| ground | `core/groundSheet.js` | One slot per tab, centered on the boundary, along the chord, (tabW + clear) × (wallT + clear), cut inside by kerf/2. |
+| packing | `core/packing.js` | Shelf packing, deterministic. |
+| check | `core/shadowRender.js` | Each wall segment's floor shadow is a convex quad. The union of all of them is the real floor shadow. |
+
+### One level for everything
+
+Three things are all defined by the same 0.5 level of the same field:
+
+- the boundaries (the contour),
+- the shadow tips (the ray's crossing),
+- the target the check scores against (`field < 0.5`).
+
+This is what makes "a wall's shadow ends exactly on the far boundary" checkable. The
+MATLAB prototype used a 0.9 cutoff for the tips. Changing any one of the three breaks the
+other two.
+
+### Heights
+
+- Point light: h = Lz · t / (rB + t) = Lz(1 − rB/rS), where rB = |P − L|xy and t is the
+  shadow length.
+- Directional light: h = t · tan(elev).
+
+If the ray from P goes into white, the black is on the light's side of P, and h = 0. Points
+are treated one at a time, so a wall's shadow that falls on another wall is ignored. The
+shadow check still measures the true result, because the floor shadow of a set of opaque
+walls is the union of their individual floor shadows.
+
+### Which face is which
+
+Walls run with white (the lit side) on their left. The flat strip is drawn with u
+increasing to the right and its top up, which is what you see standing on the wall's right,
+in its shadow. So:
+
+- The face up in the cut file is the **shadow face**. Engraving goes there.
+- Tabs at the bottom plus the direction of travel fix the orientation, so a strip cannot be
+  fitted mirrored. The arrows on the strip and the ground just make this visible.
+- Ground labels go on the dark side, `(−ty, tx)`. That is also "down" for text running
+  along `(tx, ty)`, so the labels are never mirrored.
+
+### Lengths
+
+A strip is cut as long as its traced boundary, and its tabs must reach slots placed along
+the same polyline. If the trace kept the raster's half-pixel staircase, every strip would
+come out several percent too long. Smoothing the resampled loop over about a pixel
+(`smoothClosed`) removes the staircase: the binary-disc test went from 5% long to 1.2%.
+
+### Bends
+
+Blur and smoothing round every corner over a few pixels. Two chords over a short window
+read a 72° corner as 43°. That is why bends are measured as the total turn over a window
+wider than the rounding.
+
+## Testing
+
+The tests use DOM-free fixtures (`tests/runner.js`). `maskOf` builds unblurred masks, so a
+straight edge lies exactly on a pixel boundary and shadow lengths come out exact. The
+acceptance check is `pipeline`: on the samples, the walls' cast shadow matches the black
+with IoU above 0.9.
+
+## Deferred and future
+
+- Perforated walls for halftone grays. Strip sheets keep `inner` separate from `outlines`
+  for this.
+- Iterative correction for shadows falling on walls.
+- Wall thickness on the shadow side.
+- A light holder.
+- Tighter nesting than shelf packing.

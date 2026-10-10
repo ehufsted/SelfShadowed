@@ -1,0 +1,659 @@
+// UI wiring. Compute happens in worker.js; this module gathers settings, paints
+// results, edits tabs and exports. The only file that knows what a DOM is (plus
+// svg.js's download helper and app/preview3d.js's canvas drawing).
+
+import { DEFAULTS, tabLength } from './core/units.js';
+import { sheetSVG, downloadFile, ENGRAVE_STROKE, INNER_STROKE, OUTLINE_STROKE } from './core/svg.js';
+import { sheetDXF } from './core/dxf.js';
+import { guideHTML } from './core/guide.js';
+import { pointAt, chordTangent, project } from './core/geometry.js';
+import { generateSample } from './app/samples.js';
+import { draw3D, defaultCamera } from './app/preview3d.js';
+
+const $ = (id) => document.getElementById(id);
+const STORE = 'selfshadowed.settings.v1';
+
+const NUM_KEYS = Object.keys(DEFAULTS).filter((k) => typeof DEFAULTS[k] === 'number');
+const BOOL_KEYS = Object.keys(DEFAULTS).filter((k) => typeof DEFAULTS[k] === 'boolean');
+
+const state = {
+  settings: loadSettings(),
+  imageName: 'piece',
+  hasImage: false,
+  result: null,
+  view: 'plan',
+  sheet: 0,
+  sel: null,          // {id, idx}: a selected tab
+  selStrip: null,     // the strip last touched
+  drag: null,         // {id, idx, view}
+  cam: defaultCamera(),
+  orbit: null,
+  jobId: 0,
+  pending: false,
+  xf: null,           // the current view's transform, for hit tests
+};
+
+function loadSettings() {
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(STORE) || '{}'); } catch { saved = {}; }
+  const s = { ...DEFAULTS, ...saved };
+  s.tabEdits = {};       // edits belong to one image; never restored
+  return s;
+}
+function saveSettings() {
+  try {
+    const { tabEdits, ...rest } = state.settings;
+    localStorage.setItem(STORE, JSON.stringify(rest));
+  } catch { /* storage unavailable: fine */ }
+}
+
+// ------------------------------------------------------------------ worker
+let worker = null;
+function spawnWorker() {
+  try {
+    const w = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
+    w.onmessage = onWorkerMessage;
+    w.onerror = (e) => setStatus(`worker error: ${e.message}`, 'bad');
+    return w;
+  } catch (err) {
+    setStatus('module workers unavailable — see console', 'bad');
+    console.error(err);
+    return null;
+  }
+}
+worker = spawnWorker();
+let lastImage = null;
+
+function onWorkerMessage(ev) {
+  const msg = ev.data;
+  if (msg.jobId !== state.jobId) return;
+  if (msg.type === 'progress') { setStatus(msg.stage + '…'); return; }
+  state.pending = false;
+  if (msg.type === 'error') {
+    setStatus(`error: ${msg.message}`, 'bad');
+    console.error(msg.stack || msg.message);
+    return;
+  }
+  if (msg.type === 'done') {
+    state.result = msg;
+    if (state.sel && !findTab(state.sel.id, state.sel.idx)) state.sel = null;
+    setStatus('ready');
+    updateStats();
+    buildSheetPick();
+    paint();
+  }
+}
+
+let timer = null;
+function scheduleRun(delay = 250) {
+  clearTimeout(timer);
+  timer = setTimeout(run, delay);
+}
+function run() {
+  if (!worker || !state.hasImage) return;
+  if (state.pending) {
+    // a busy worker cannot see a new message until it finishes; restart it
+    worker.terminate();
+    worker = spawnWorker();
+    worker.postMessage({ type: 'image', rgba: lastImage });
+  }
+  state.jobId++;
+  state.pending = true;
+  setStatus('working…');
+  worker.postMessage({ type: 'run', jobId: state.jobId, settings: state.settings });
+}
+
+function setStatus(text, cls = '') {
+  const el = $('status');
+  el.textContent = text;
+  el.className = cls;
+}
+
+// ----------------------------------------------------------------- settings
+function writeControls() {
+  const s = state.settings;
+  for (const k of NUM_KEYS) if ($(k)) $(k).value = s[k];
+  for (const k of BOOL_KEYS) if ($(k)) $(k).checked = s[k];
+  $('lightType').value = s.lightType;
+  showLightRows();
+}
+function showLightRows() {
+  for (const el of document.querySelectorAll('[data-light]')) el.hidden = el.dataset.light !== state.settings.lightType;
+}
+function onControl(ev) {
+  const el = ev.target, k = el.id;
+  if (k === 'lightType') { state.settings.lightType = el.value; showLightRows(); }
+  else if (NUM_KEYS.includes(k)) {
+    const v = parseFloat(el.value);
+    if (!isFinite(v)) return;
+    state.settings[k] = v;
+  } else if (BOOL_KEYS.includes(k)) state.settings[k] = el.checked;
+  else return;
+  saveSettings();
+  scheduleRun();
+}
+for (const el of document.querySelectorAll('aside input, aside select')) {
+  if (el.id === 'file') continue;
+  el.addEventListener('change', onControl);
+}
+
+// -------------------------------------------------------------------- image
+function setImage(rgba, name) {
+  state.imageName = name;
+  state.hasImage = true;
+  state.settings.tabEdits = {};
+  state.sel = null;
+  lastImage = rgba;
+  worker.postMessage({ type: 'image', rgba });
+  run();
+}
+
+async function loadFile(file) {
+  try {
+    const bmp = await createImageBitmap(file);
+    const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(bmp.width * k));
+    c.height = Math.max(1, Math.round(bmp.height * k));
+    const g = c.getContext('2d');
+    g.fillStyle = '#fff';
+    g.fillRect(0, 0, c.width, c.height);
+    g.drawImage(bmp, 0, 0, c.width, c.height);
+    const id = g.getImageData(0, 0, c.width, c.height);
+    setImage({ width: id.width, height: id.height, data: id.data }, file.name.replace(/\.[^.]+$/, '') || 'piece');
+  } catch (err) {
+    setStatus(`could not read that image: ${err.message}`, 'bad');
+  }
+}
+
+function textSample() {
+  const c = document.createElement('canvas');
+  c.width = 900; c.height = 360;
+  const g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+  g.fillStyle = '#000';
+  g.font = 'bold 230px Georgia, serif';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText('Hi!', c.width / 2, c.height / 2 + 10);
+  const id = g.getImageData(0, 0, c.width, c.height);
+  return { width: id.width, height: id.height, data: id.data };
+}
+
+const drop = $('drop');
+drop.addEventListener('click', () => $('file').click());
+$('file').addEventListener('change', (e) => { if (e.target.files[0]) loadFile(e.target.files[0]); });
+drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
+drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+drop.addEventListener('drop', (e) => {
+  e.preventDefault(); drop.classList.remove('over');
+  if (e.dataTransfer.files[0]) loadFile(e.dataTransfer.files[0]);
+});
+for (const b of document.querySelectorAll('[data-sample]')) {
+  b.addEventListener('click', () => {
+    const k = b.dataset.sample;
+    setImage(k === 'text' ? textSample() : generateSample(k), k);
+  });
+}
+
+// --------------------------------------------------------------------- tabs
+function findRun(id) { return state.result && state.result.runs.find((r) => r.id === id); }
+function findTab(id, idx) { const r = findRun(id); return r && r.tabs[idx]; }
+
+/** Make the strip's current tabs its edit, then apply fn to the positions. */
+function editTabs(id, fn) {
+  const r = findRun(id);
+  if (!r) return;
+  const us = fn(r.tabs.map((t) => t.u)).map((u) => Math.min(r.L, Math.max(0, u)));
+  state.settings.tabEdits = { ...state.settings.tabEdits, [id]: { L: r.L, s: us } };
+  state.selStrip = id;
+  $('resetStripTabs').disabled = false;
+  scheduleRun(0);
+}
+$('resetTabs').addEventListener('click', () => { state.settings.tabEdits = {}; state.sel = null; scheduleRun(0); });
+$('resetStripTabs').addEventListener('click', () => {
+  if (state.selStrip == null) return;
+  const { [state.selStrip]: _, ...rest } = state.settings.tabEdits;
+  state.settings.tabEdits = rest;
+  state.sel = null;
+  scheduleRun(0);
+});
+document.addEventListener('keydown', (e) => {
+  if ((e.key === 'Delete' || e.key === 'Backspace') && state.sel && !/INPUT|SELECT/.test(document.activeElement.tagName)) {
+    const { id, idx } = state.sel;
+    state.sel = null;
+    editTabs(id, (us) => us.filter((_, i) => i !== idx));
+    e.preventDefault();
+  }
+});
+
+// -------------------------------------------------------------------- views
+for (const b of document.querySelectorAll('#views button')) {
+  b.addEventListener('click', () => {
+    state.view = b.dataset.view;
+    for (const o of document.querySelectorAll('#views button')) o.setAttribute('aria-pressed', String(o === b));
+    paint();
+  });
+}
+$('planColor').addEventListener('change', paint);
+$('sheetPick').addEventListener('change', () => { state.sheet = parseInt($('sheetPick').value, 10); paint(); });
+window.addEventListener('resize', () => paint());
+
+function buildSheetPick() {
+  const sel = $('sheetPick'), res = state.result;
+  sel.innerHTML = res.sheets.map((sh, i) => `<option value="${i}">${i === 0 ? 'Ground sheet' : `Strips ${i}`}${sh.oversize ? ' (oversize)' : ''}</option>`).join('');
+  state.sheet = Math.min(state.sheet, res.sheets.length - 1);
+  sel.value = String(state.sheet);
+}
+
+const canvas = $('canvas'), stage = $('stage');
+
+function sizeCanvas(w, h) {
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = Math.round(w * dpr);
+  canvas.height = Math.round(h * dpr);
+  canvas.style.width = `${w}px`;
+  canvas.style.height = `${h}px`;
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return ctx;
+}
+
+const HINTS = {
+  plan: 'Drag a tab along its wall · double-click a wall to add one · right-click a tab to remove it · shift-click to move the light',
+  shadow: 'Gray: shaded as wanted · red: black the walls miss · blue: shade where the image is white',
+  '3d': 'Drag to orbit · wheel to zoom',
+  strips: 'Each strip flat, as cut (engraved face up). Red under the floor line: too curved for a tab. Drag, double-click and right-click tabs as in the plan.',
+  sheets: 'Green: engrave · blue: slots · red: outlines',
+};
+
+function paint() {
+  $('planColor').hidden = state.view !== 'plan';
+  $('sheetPick').hidden = state.view !== 'sheets';
+  $('viewHint').textContent = HINTS[state.view];
+  const res = state.result;
+  const sw = stage.clientWidth, sh = stage.clientHeight;
+  canvas.classList.toggle('free', state.view === '3d');
+  if (!res) { const ctx = sizeCanvas(Math.max(10, sw - 28), Math.max(10, sh - 28)); ctx.clearRect(0, 0, sw, sh); return; }
+  if (state.view === 'plan') paintPlan(res, sw, sh, false);
+  else if (state.view === 'shadow') paintPlan(res, sw, sh, true);
+  else if (state.view === '3d') { const ctx = sizeCanvas(sw, sh); draw3D(ctx, res, state.cam, sw, sh); state.xf = null; }
+  else if (state.view === 'strips') paintStrips(res, sw);
+  else paintSheet(res, sw, sh);
+}
+
+/** Plan-to-screen transform that fits the plan into the stage. */
+function planFit(res, sw, sh) {
+  const pad = 24, { W, H } = res.plan;
+  const k = Math.max(0.5, Math.min((sw - 28 - 2 * pad) / W, (sh - 28 - 2 * pad) / H));
+  return { k, ox: pad, oy: pad, cw: W * k + 2 * pad, ch: H * k + 2 * pad };
+}
+
+function heightColor(t) {   // 0..1 -> a blue-to-yellow ramp
+  const stops = [[49, 54, 149], [69, 117, 180], [116, 173, 209], [254, 224, 144], [244, 109, 67], [165, 0, 38]];
+  const x = Math.min(0.9999, Math.max(0, t)) * (stops.length - 1), i = Math.floor(x), f = x - i;
+  const c = stops[i].map((v, j) => Math.round(v + f * (stops[i + 1][j] - v)));
+  return `rgb(${c.join(',')})`;
+}
+
+function rasterImage(res, colorOf) {
+  const { w, h } = res.plan;
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const g = c.getContext('2d'), id = g.createImageData(w, h);
+  for (let i = 0; i < w * h; i++) {
+    const [r, gg, b] = colorOf(i);
+    id.data[4 * i] = r; id.data[4 * i + 1] = gg; id.data[4 * i + 2] = b; id.data[4 * i + 3] = 255;
+  }
+  g.putImageData(id, 0, 0);
+  return c;
+}
+
+function paintPlan(res, sw, sh, check) {
+  const f = planFit(res, sw, sh);
+  const ctx = sizeCanvas(f.cw, f.ch);
+  state.xf = { kind: 'plan', ...f };
+  const X = (x) => f.ox + x * f.k, Y = (y) => f.oy + y * f.k;
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, f.cw, f.ch);
+  const img = check
+    ? rasterImage(res, (i) => {
+      const t = res.dark[i], s = res.shadow[i];
+      return t && s ? [70, 70, 76] : t ? [224, 80, 90] : s ? [80, 130, 235] : [255, 255, 255];
+    })
+    : rasterImage(res, (i) => (res.dark[i] ? [200, 200, 205] : [255, 255, 255]));
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(img, X(0), Y(0), res.plan.W * f.k, res.plan.H * f.k);
+  ctx.strokeStyle = '#999';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(X(0), Y(0), res.plan.W * f.k, res.plan.H * f.k);
+
+  // every boundary, faint
+  ctx.strokeStyle = '#00000030';
+  for (const l of res.loops) {
+    ctx.beginPath();
+    for (let i = 0; i <= l.xs.length; i++) {
+      const j = i % l.xs.length;
+      if (i === 0) ctx.moveTo(X(l.xs[j]), Y(l.ys[j])); else ctx.lineTo(X(l.xs[j]), Y(l.ys[j]));
+    }
+    ctx.stroke();
+  }
+
+  const s = state.settings, byTurn = !check && $('planColor').value === 'turn';
+  const maxH = Math.max(1, res.stats.maxWallMm);
+  ctx.lineCap = 'round';
+  for (const r of res.runs) {
+    const sel = state.sel && state.sel.id === r.id;
+    ctx.lineWidth = sel ? 5 : 3.5;
+    for (let i = 0; i + 1 < r.xs.length; i++) {
+      ctx.strokeStyle = check ? '#e39820'
+        : byTurn ? (r.turn[i] > s.maxTabTurnDeg ? '#e06c75' : '#6cc070')
+          : heightColor(r.h[i] / maxH);
+      ctx.beginPath(); ctx.moveTo(X(r.xs[i]), Y(r.ys[i])); ctx.lineTo(X(r.xs[i + 1]), Y(r.ys[i + 1])); ctx.stroke();
+    }
+    if (check) continue;
+    // bends
+    ctx.strokeStyle = '#000';
+    ctx.lineWidth = 1.5;
+    for (const c of r.corners) {
+      const [cx, cy] = pointAt(r, c.u);
+      ctx.beginPath(); ctx.arc(X(cx), Y(cy), 4, 0, 2 * Math.PI); ctx.stroke();
+    }
+    // tabs
+    r.tabs.forEach((t, idx) => {
+      const [cx, cy] = pointAt(r, t.u), [tx, ty] = chordTangent(r, t.u, s.tabW);
+      const a = (s.tabW / 2) * f.k, b = Math.max(2.5, (s.wallT / 2 + 0.6) * f.k);
+      ctx.save();
+      ctx.translate(X(cx), Y(cy));
+      ctx.rotate(Math.atan2(ty, tx));
+      ctx.fillStyle = t.ok ? '#1a1a1a' : '#e06c75';
+      ctx.fillRect(-a, -b, 2 * a, 2 * b);
+      if (t.manual) { ctx.strokeStyle = '#ababff'; ctx.lineWidth = 1.5; ctx.strokeRect(-a - 1.5, -b - 1.5, 2 * a + 3, 2 * b + 3); }
+      if (state.sel && state.sel.id === r.id && state.sel.idx === idx) { ctx.strokeStyle = '#e39820'; ctx.lineWidth = 2; ctx.strokeRect(-a - 3, -b - 3, 2 * a + 6, 2 * b + 6); }
+      ctx.restore();
+    });
+    // number at the start
+    const [x0, y0] = pointAt(r, 0);
+    ctx.font = 'bold 12px system-ui, sans-serif';
+    ctx.lineWidth = 3; ctx.strokeStyle = '#fff'; ctx.fillStyle = '#000';
+    ctx.strokeText(String(r.id), X(x0) + 4, Y(y0) - 4);
+    ctx.fillText(String(r.id), X(x0) + 4, Y(y0) - 4);
+  }
+  drawLight(ctx, res, f, X, Y);
+}
+
+function drawLight(ctx, res, f, X, Y) {
+  const L = res.light;
+  ctx.fillStyle = '#e39820';
+  ctx.strokeStyle = '#e39820';
+  ctx.lineWidth = 2;
+  if (L.type === 'point') {
+    const px = X(L.x), py = Y(L.y);
+    const inside = px >= 0 && py >= 0 && px <= f.cw && py <= f.ch;
+    if (inside) { ctx.beginPath(); ctx.arc(px, py, 7, 0, 2 * Math.PI); ctx.fill(); return; }
+    // off the canvas: an arrow at the edge, pointing at it
+    const cx = f.cw / 2, cy = f.ch / 2, dx = px - cx, dy = py - cy;
+    const t = Math.min((f.cw / 2 - 10) / Math.abs(dx || 1e-9), (f.ch / 2 - 10) / Math.abs(dy || 1e-9));
+    arrow(ctx, cx + dx * t * 0.82, cy + dy * t * 0.82, cx + dx * t, cy + dy * t);
+  } else {
+    const ax = -L.dx, ay = -L.dy, cx = f.cw - 34, cy = 34;
+    arrow(ctx, cx + ax * 20, cy + ay * 20, cx - ax * 20, cy - ay * 20);
+    ctx.font = '11px system-ui, sans-serif';
+    ctx.fillText('light', cx - 13, cy + 32);
+  }
+}
+function arrow(ctx, x0, y0, x1, y1) {
+  const a = Math.atan2(y1 - y0, x1 - x0);
+  ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x1 - 10 * Math.cos(a - 0.45), y1 - 10 * Math.sin(a - 0.45));
+  ctx.lineTo(x1 - 10 * Math.cos(a + 0.45), y1 - 10 * Math.sin(a + 0.45));
+  ctx.closePath(); ctx.fill();
+}
+
+function paintStrips(res, sw) {
+  const s = state.settings, T = tabLength(s);
+  const maxL = Math.max(10, ...res.runs.map((r) => r.L));
+  const k = Math.max(0.5, Math.min(6, (sw - 60) / maxL));
+  const rows = [];
+  let y = 18;
+  for (const r of res.runs) {
+    const top = Math.max(...r.h);
+    rows.push({ id: r.id, x0: 20, yBase: y + 18 + top * k, k });
+    y += 18 + (top + T) * k + 26;
+  }
+  const ctx = sizeCanvas(Math.max(200, sw - 28), Math.max(100, y));
+  state.xf = { kind: 'strips', rows };
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, sw, y);
+  res.runs.forEach((r, n) => {
+    const row = rows[n], flat = res.flats[n];
+    const X = (u) => row.x0 + u * k, Y = (v) => row.yBase + v * k;
+    ctx.fillStyle = '#000';
+    ctx.font = 'bold 12px system-ui, sans-serif';
+    const joins = [r.joinStart && `from J${r.joinStart}`, r.joinEnd && `to J${r.joinEnd}`].filter(Boolean).join(', ');
+    ctx.fillText(`${r.id}  ·  ${r.L.toFixed(1)} mm  ·  tallest ${Math.max(...r.h).toFixed(1)} mm  ·  ${r.tabs.length} tabs, ${r.corners.length} bends${joins ? '  ·  ' + joins : ''}`, row.x0, row.yBase - Math.max(...r.h) * k - 6);
+    // curvature: red band under the floor line where no tab can go
+    ctx.fillStyle = '#e06c7555';
+    for (let i = 0; i + 1 < r.s.length; i++) if (r.turn[i] > s.maxTabTurnDeg) ctx.fillRect(X(r.s[i]), Y(0), (r.s[i + 1] - r.s[i]) * k + 0.5, T * k);
+    // outline
+    ctx.beginPath();
+    flat.outline.xs.forEach((x, i) => (i ? ctx.lineTo(X(x), Y(flat.outline.ys[i])) : ctx.moveTo(X(x), Y(flat.outline.ys[i]))));
+    ctx.closePath();
+    ctx.fillStyle = '#d9d4cc'; ctx.fill();
+    ctx.strokeStyle = '#555'; ctx.lineWidth = 1; ctx.stroke();
+    // tabs, colored
+    r.tabs.forEach((t, idx) => {
+      const a = X(t.u - s.tabW / 2), b = s.tabW * k;
+      ctx.fillStyle = t.ok ? '#1a1a1a' : '#e06c75';
+      ctx.fillRect(a, Y(0), b, T * k);
+      if (t.manual) { ctx.strokeStyle = '#7f7fff'; ctx.lineWidth = 1.5; ctx.strokeRect(a - 1.5, Y(0) - 1.5, b + 3, T * k + 3); }
+      if (state.sel && state.sel.id === r.id && state.sel.idx === idx) { ctx.strokeStyle = '#e39820'; ctx.lineWidth = 2; ctx.strokeRect(a - 3, Y(0) - 3, b + 6, T * k + 6); }
+    });
+    // engraving
+    ctx.strokeStyle = '#00a000'; ctx.lineWidth = 1;
+    for (const p of flat.engrave) {
+      ctx.beginPath();
+      p.xs.forEach((x, i) => (i ? ctx.lineTo(X(x), Y(p.ys[i])) : ctx.moveTo(X(x), Y(p.ys[i]))));
+      ctx.stroke();
+    }
+    // bends
+    ctx.setLineDash([3, 3]); ctx.strokeStyle = '#c33';
+    for (const c of r.corners) { ctx.beginPath(); ctx.moveTo(X(c.u), Y(0)); ctx.lineTo(X(c.u), Y(-Math.max(...r.h))); ctx.stroke(); }
+    ctx.setLineDash([]);
+  });
+}
+
+function paintSheet(res, sw, sh) {
+  const sheet = res.sheets[state.sheet] || res.sheets[0];
+  const pad = 16;
+  const k = Math.max(0.3, Math.min((sw - 28 - 2 * pad) / sheet.W, (sh - 28 - 2 * pad) / sheet.H));
+  const cw = sheet.W * k + 2 * pad, ch = sheet.H * k + 2 * pad;
+  const ctx = sizeCanvas(cw, ch);
+  state.xf = null;
+  const X = (x) => pad + x * k, Y = (y) => pad + y * k;
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cw, ch);
+  ctx.strokeStyle = '#ccc'; ctx.setLineDash([4, 4]);
+  ctx.strokeRect(X(0), Y(0), sheet.W * k, sheet.H * k);
+  ctx.setLineDash([]);
+  const path = (P, closed) => {
+    ctx.beginPath();
+    P.xs.forEach((x, i) => (i ? ctx.lineTo(X(x), Y(P.ys[i])) : ctx.moveTo(X(x), Y(P.ys[i]))));
+    if (closed) ctx.closePath();
+    ctx.stroke();
+  };
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = OUTLINE_STROKE; for (const P of sheet.outlines) path(P, true);
+  ctx.strokeStyle = INNER_STROKE; for (const P of sheet.inner) path(P, true);
+  ctx.strokeStyle = ENGRAVE_STROKE.replace('e0', 'a0'); for (const P of sheet.engrave) path(P, false);
+}
+
+// ------------------------------------------------------------- interaction
+function eventPos(e) {
+  const r = canvas.getBoundingClientRect();
+  return [e.clientX - r.left, e.clientY - r.top];
+}
+
+/** The tab under the pointer: {id, idx} or null. */
+function hitTab(px, py) {
+  const xf = state.xf, res = state.result, s = state.settings;
+  if (!xf || !res) return null;
+  let best = null, bd = 10;
+  if (xf.kind === 'plan') {
+    for (const r of res.runs) {
+      r.tabs.forEach((t, idx) => {
+        const [x, y] = pointAt(r, t.u);
+        const d = Math.hypot(xf.ox + x * xf.k - px, xf.oy + y * xf.k - py);
+        if (d < Math.max(bd, (s.tabW / 2) * xf.k) && (!best || d < best.d)) best = { id: r.id, idx, d };
+      });
+    }
+  } else if (xf.kind === 'strips') {
+    const T = tabLength(s);
+    res.runs.forEach((r, n) => {
+      const row = xf.rows[n];
+      r.tabs.forEach((t, idx) => {
+        const x0 = row.x0 + (t.u - s.tabW / 2) * row.k, x1 = row.x0 + (t.u + s.tabW / 2) * row.k;
+        if (px >= x0 - 3 && px <= x1 + 3 && py >= row.yBase - 4 && py <= row.yBase + T * row.k + 4) best = { id: r.id, idx, d: 0 };
+      });
+    });
+  }
+  return best;
+}
+
+/** Arc length along strip `id` under the pointer. */
+function pointerU(id, px, py) {
+  const xf = state.xf, r = findRun(id);
+  if (!r) return null;
+  if (xf.kind === 'plan') return project(r, (px - xf.ox) / xf.k, (py - xf.oy) / xf.k).u;
+  const n = state.result.runs.indexOf(r), row = xf.rows[n];
+  return (px - row.x0) / row.k;
+}
+
+/** The wall under the pointer (for double-click to add). */
+function hitRun(px, py) {
+  const xf = state.xf, res = state.result;
+  if (!xf || !res) return null;
+  if (xf.kind === 'plan') {
+    let best = null;
+    for (const r of res.runs) {
+      const p = project(r, (px - xf.ox) / xf.k, (py - xf.oy) / xf.k);
+      if (p.d * xf.k < 8 && (!best || p.d < best.d)) best = { id: r.id, u: p.u, d: p.d };
+    }
+    return best;
+  }
+  const T = tabLength(state.settings);
+  for (let n = 0; n < res.runs.length; n++) {
+    const r = res.runs[n], row = xf.rows[n];
+    const top = Math.max(...r.h);
+    if (py >= row.yBase - top * row.k && py <= row.yBase + T * row.k) {
+      const u = (px - row.x0) / row.k;
+      if (u >= 0 && u <= r.L) return { id: r.id, u };
+    }
+  }
+  return null;
+}
+
+canvas.addEventListener('mousedown', (e) => {
+  if (e.button !== 0 || !state.result) return;
+  const [px, py] = eventPos(e);
+  if (state.view === '3d') { state.orbit = { x: e.clientX, y: e.clientY, yaw: state.cam.yaw, pitch: state.cam.pitch }; return; }
+  if (state.view === 'plan' && e.shiftKey && state.settings.lightType === 'point' && state.xf) {
+    state.settings.lightX = Math.round((px - state.xf.ox) / state.xf.k);
+    state.settings.lightY = Math.round((py - state.xf.oy) / state.xf.k);
+    writeControls(); saveSettings(); scheduleRun(0);
+    return;
+  }
+  const hit = hitTab(px, py);
+  state.sel = hit ? { id: hit.id, idx: hit.idx } : null;
+  if (hit) { state.drag = { id: hit.id, idx: hit.idx, moved: false }; state.selStrip = hit.id; $('resetStripTabs').disabled = false; }
+  paint();
+});
+window.addEventListener('mousemove', (e) => {
+  if (state.orbit) {
+    state.cam.yaw = state.orbit.yaw - (e.clientX - state.orbit.x) * 0.008;
+    state.cam.pitch = Math.max(0.05, Math.min(1.5, state.orbit.pitch + (e.clientY - state.orbit.y) * 0.006));
+    paint();
+    return;
+  }
+  if (!state.drag) return;
+  const [px, py] = eventPos(e);
+  const u = pointerU(state.drag.id, px, py);
+  const t = findTab(state.drag.id, state.drag.idx);
+  if (u == null || !t) return;
+  t.u = Math.min(findRun(state.drag.id).L, Math.max(0, u));
+  state.drag.moved = true;
+  paint();
+});
+window.addEventListener('mouseup', () => {
+  state.orbit = null;
+  const d = state.drag;
+  state.drag = null;
+  if (d && d.moved) {
+    const r = findRun(d.id);
+    // the dragged position is already in r.tabs; commit them all as the edit
+    const us = r.tabs.map((t) => t.u);
+    const moved = us[d.idx];
+    editTabs(d.id, () => us);
+    state.sel = { id: d.id, idx: us.slice().sort((a, b) => a - b).indexOf(moved) };
+  }
+});
+canvas.addEventListener('dblclick', (e) => {
+  if (state.view !== 'plan' && state.view !== 'strips') return;
+  const [px, py] = eventPos(e);
+  const hit = hitRun(px, py);
+  if (hit) editTabs(hit.id, (us) => [...us, hit.u].sort((a, b) => a - b));
+});
+canvas.addEventListener('contextmenu', (e) => {
+  if (state.view !== 'plan' && state.view !== 'strips') return;
+  const [px, py] = eventPos(e);
+  const hit = hitTab(px, py);
+  if (!hit) return;
+  e.preventDefault();
+  state.sel = null;
+  editTabs(hit.id, (us) => us.filter((_, i) => i !== hit.idx));
+});
+canvas.addEventListener('wheel', (e) => {
+  if (state.view !== '3d') return;
+  e.preventDefault();
+  state.cam.dist = Math.max(0.3, Math.min(6, state.cam.dist * Math.exp(e.deltaY * 0.001)));
+  paint();
+}, { passive: false });
+
+// ------------------------------------------------------------------- stats
+function updateStats() {
+  const res = state.result, st = res.stats, sc = res.score;
+  const pct = (v) => `${(100 * v).toFixed(1)}%`;
+  $('sIoU').textContent = sc.iou.toFixed(3);
+  $('sIoU').className = sc.iou < 0.85 ? 'warn' : '';
+  $('sMissed').textContent = pct(sc.missed);
+  $('sExtra').textContent = pct(sc.extra);
+  $('sStrips').textContent = String(st.strips);
+  $('sLength').textContent = `${(st.lengthMm / 1000).toFixed(2)} m`;
+  $('sMaxH').textContent = `${st.maxWallMm.toFixed(1)} mm`;
+  $('sTabs').textContent = st.badTabs ? `${st.tabs} (${st.badTabs} flagged)` : String(st.tabs);
+  $('sTabs').className = st.badTabs ? 'warn' : '';
+  $('sSheets').textContent = String(st.sheets);
+  $('warnings').innerHTML = res.warnings.map((w) => `<li>${w.replace(/</g, '&lt;')}</li>`).join('');
+  for (const id of ['exportSVG', 'exportDXF', 'guide']) $(id).disabled = !res.runs.length;
+}
+
+// ------------------------------------------------------------------ export
+const fileName = (sheet, ext) => `${state.imageName}-${sheet.name}.${ext}`;
+$('exportSVG').addEventListener('click', () => {
+  state.result.sheets.forEach((sh, i) => setTimeout(() => downloadFile(sheetSVG(sh), fileName(sh, 'svg'), 'image/svg+xml'), i * 250));
+});
+$('exportDXF').addEventListener('click', () => {
+  state.result.sheets.forEach((sh, i) => setTimeout(() => downloadFile(sheetDXF(sh), fileName(sh, 'dxf'), 'application/dxf'), i * 250));
+});
+$('guide').addEventListener('click', () => {
+  const html = guideHTML(state.result, state.settings, state.imageName);
+  const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
+  window.open(url, '_blank');
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+});
+
+// -------------------------------------------------------------------- boot
+window.selfShadowed = state;   // for poking at from the console (and the UI drive test)
+writeControls();
+setStatus('ready');
+setImage(generateSample('star'), 'star');
