@@ -82,6 +82,7 @@ export function buildKit(geom, settings, onProgress = () => {}) {
     let id = runs.reduce((m, r) => Math.max(m, r.id), 0) + 1;
     let join = runs.reduce((m, r) => Math.max(m, r.joinStart || 0, r.joinEnd || 0), 0) + 1;
     const inner = (s.innerStyle === 'grid' ? gridWalls : innerWalls)(M, light, runs, s, maxStripLength(s));
+    if (inner.limitHit) warnings.push('inner walls stopped at their layer limit; raise the max height');
     inner.forEach((r, k) => {
       r.id = id++;
       if (k > 0 && inner[k - 1].joinsNext) r.joinStart = inner[k - 1].joinEnd;

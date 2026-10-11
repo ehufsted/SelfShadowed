@@ -19,7 +19,11 @@
 import { makeRun, pointAt } from './geometry.js';
 import { LEVEL, sampleField, shadowDir, shadowFor, shadowLength, heightFor } from './shadowHeight.js';
 
-const MAX_LAYERS = 4;
+// Layers go on until no wall is capped, which is where they stop on their own:
+// each one carries the shade a capped shadow's length further, and a region is
+// only so deep. (A fixed 4 left everything past the 4th layer unshaded in a
+// big black field under a low light.) This is only a safety net.
+export const MAX_LAYERS = 200;
 
 /** Douglas-Peucker on an open polyline, both ends kept. */
 export function simplifyOpen(xs, ys, tol) {
@@ -87,7 +91,9 @@ function inBlack(M, P) {
 function innerPaths(M, light, rays, s) {
   const ov = s.stepOverlapMm > 0 ? Math.max(0.5, s.stepOverlapMm) : 0.5;
   // the tip line, pulled back by the overlap
-  const tips = rays.map((r) => ({ ...r, x: r.x + (r.tc - ov) * r.dx, y: r.y + (r.tc - ov) * r.dy, ox: r.x, oy: r.y }));
+  // (a ray whose capped shadow is no longer than the overlap makes no headway: skip it)
+  const tips = rays.filter((r) => r.tc - ov > M.dpx)
+    .map((r) => ({ ...r, x: r.x + (r.tc - ov) * r.dx, y: r.y + (r.tc - ov) * r.dy, ox: r.x, oy: r.y }));
   const groups = [];
   let cur = [];
   for (const t of tips) {
@@ -186,7 +192,8 @@ export function wallAlong(M, light, P, s, depth, maxLen) {
 export function innerWalls(M, light, runs, s, maxLen = Infinity) {
   const out = [];
   let layer = runs;
-  for (let depth = 1; depth <= MAX_LAYERS && layer.length; depth++) {
+  let depth = 1;
+  for (; depth <= MAX_LAYERS && layer.length; depth++) {
     const next = [];
     for (const run of layer) {
       for (const [a, b] of cappedStretches(run, s.maxH)) {
@@ -204,5 +211,6 @@ export function innerWalls(M, light, runs, s, maxLen = Infinity) {
     out.push(...next);
     layer = next;
   }
+  out.limitHit = depth > MAX_LAYERS && layer.length > 0;
   return out;
 }

@@ -120,7 +120,9 @@ export function diagnoseMisses(M, light, loops, runs, shadow, s) {
         else {
           const lp = loopPts.nearest(ex, ey, near);
           const raw = lp ? loops[lp[0]].rawH[lp[1]] : 0;
-          kind = raw > s.maxH ? 'capped' : 'short';
+          // held at maxH (a boundary wall that needed more, or an inner wall,
+          // which has no uncapped height of its own) -> capped
+          kind = raw > s.maxH || have >= s.maxH - 1e-6 ? 'capped' : 'short';
         }
       } else {
         const lp = loopPts.nearest(ex, ey, near);

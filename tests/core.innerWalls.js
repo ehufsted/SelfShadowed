@@ -70,6 +70,18 @@ export function run() {
     repOn.runs.some((r) => r.inner) && repOn.score.iou > 0.9 && repOn.score.iou > repOff.score.iou + 0.2,
     `${repOn.runs.filter((r) => r.inner).length} inner wall(s); IoU ${num(repOff.score.iou)} -> ${num(repOn.score.iou)}`);
 
+  // the reported case: a big black field (white discs in it, black to the
+  // edges), a low max height under a point light: each layer carries the shade
+  // only ~rB/9 further, so it takes far more than the 4 layers there used to be
+  const field = maskOf(200, 130, 1, (x, y) => ![[55, 40, 15], [140, 35, 12], [110, 90, 18], [175, 85, 9]].some(([cx, cy, r]) => Math.hypot(x - cx, y - cy) < r));
+  const fs = { ...plain, lightType: 'point', lightX: 100, lightY: -50, lightZ: 100, maxH: 10, minH: 0.5, frameWalls: true, stepOverlapMm: 1.5, innerSimplifyMm: 2 };
+  const kf = kit(field, fs);
+  const depth = Math.max(0, ...kf.runs.filter((r) => r.inner).map((r) => r.inner));
+  check('a big black field under a low max height: as many layers as it takes, and it is shaded', depth > 4 && kf.score.iou > 0.95 && !kf.warnings.some((w) => /layer limit/.test(w)),
+    `${depth} layers, ${kf.runs.filter((r) => r.inner).length} inner walls, IoU ${num(kf.score.iou)}`);
+  check('...and any miss left at a wall held at max height reads as capped, not too low', kf.diag.counts.short <= kf.diag.counts.capped || kf.diag.counts.short < 20,
+    JSON.stringify(kf.diag.counts));
+
   const P = simplifyOpen([0, 1, 2, 3, 4], [0, 0.1, 0, -0.1, 0], 0.5);
   check('open simplification keeps both ends', P.xs.length === 2 && P.xs[0] === 0 && P.xs[1] === 4);
 }
