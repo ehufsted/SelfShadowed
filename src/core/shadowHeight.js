@@ -67,15 +67,35 @@ export function sampleField(M, x, y) {
 }
 
 /**
- * Shadow length from (x, y) along (dx, dy): 0 if the ray starts into white,
+ * Shadow length from (x, y) along (dx, dy): 0 if the ray goes into white,
  * else the distance to where it first climbs back through LEVEL.
+ *
+ * Which side the ray goes to is decided by `dark`, the boundary's normal
+ * toward the black, when given: d . dark > 0 means into the black. Then the
+ * ray is marched until it really is in the black (field < LEVEL) before the
+ * exit is looked for. Without the normal, one step of 0.75 px decides -- which
+ * is wrong at a grazing ray: a traced point sits a fraction of a pixel off the
+ * true 0.5 line, and a ray at 14 degrees to the edge moves only 0.18 px across
+ * it in that step, so a lit edge read as facing away and lost its wall.
  */
-export function shadowLength(M, x, y, dx, dy) {
-  const eps = 0.75 * M.dpx;
-  if (sampleField(M, x + eps * dx, y + eps * dy) >= LEVEL) return 0;
+export function shadowLength(M, x, y, dx, dy, dark = null) {
   const step = 0.5 * M.dpx;
   const tMax = Math.hypot(M.W, M.H) + 2 * M.dpx;
-  let a = eps, b = eps;
+  let a;
+  if (dark) {
+    if (dx * dark[0] + dy * dark[1] <= 0) return 0;
+    // find the entry into the black: within a few pixels, or there is none
+    const reach = 4 * M.dpx;
+    a = -1;
+    for (let t = 0.25 * M.dpx; t <= reach; t += 0.25 * M.dpx) {
+      if (sampleField(M, x + t * dx, y + t * dy) < LEVEL) { a = t; break; }
+    }
+    if (a < 0) return 0;
+  } else {
+    a = 0.75 * M.dpx;
+    if (sampleField(M, x + a * dx, y + a * dy) >= LEVEL) return 0;
+  }
+  let b = a;
   for (;;) {
     b = a + step;
     if (sampleField(M, x + b * dx, y + b * dy) >= LEVEL) break;
@@ -93,12 +113,12 @@ export function shadowLength(M, x, y, dx, dy) {
  * Heights along a boundary.
  * @returns {{h:Float64Array, t:Float64Array}} wall height and shadow length per point
  */
-export function boundaryHeights(M, light, xs, ys) {
+export function boundaryHeights(M, light, xs, ys, darkNormals = null) {
   const n = xs.length, h = new Float64Array(n), t = new Float64Array(n);
   for (let i = 0; i < n; i++) {
     const d = shadowDir(light, xs[i], ys[i]);
     if (!d) continue;
-    t[i] = shadowLength(M, xs[i], ys[i], d.dx, d.dy);
+    t[i] = shadowLength(M, xs[i], ys[i], d.dx, d.dy, darkNormals && darkNormals[i]);
     h[i] = heightFor(light, d.r, t[i]);
   }
   return { h, t };

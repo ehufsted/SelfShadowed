@@ -20,6 +20,15 @@ export function run() {
   check('shadow length across the band is its width (30 mm)', Math.abs(t - 30) < 1e-5, `t = ${num(t, 6)}`);
   check('a ray that starts into white has no shadow', shadowLength(band, 60, 20, 1, 0) === 0);
 
+  // a grazing ray, 14 degrees to the edge, from a point 0.15 px on the WHITE
+  // side of it (where a traced point can sit): it still goes into the black,
+  // and runs down to the raster's bottom edge at y = 40
+  const ga = (14 * Math.PI) / 180, gdx = Math.sin(ga), gdy = Math.cos(ga);
+  const tg = shadowLength(band, 29.85, 20, gdx, gdy, [1, 0]);
+  check('a grazing ray from just off the edge, with the boundary\'s normal, finds its shadow', Math.abs(tg - 20 / gdy) < 0.3,
+    `t = ${num(tg, 2)}, expected ${num(20 / gdy, 2)}`);
+  check('...and the same ray toward the white side of the normal has none', shadowLength(band, 29.85, 20, -gdx, gdy, [1, 0]) === 0);
+
   const dir = makeLight({ lightType: 'dir', lightAz: 270, lightElev: 35 });
   check('azimuth 270 (light to the left) casts shadows to the right', Math.abs(dir.dx - 1) < 1e-12 && Math.abs(dir.dy) < 1e-12);
   const hd = boundaryHeights(band, dir, [30, 60], [20, 20]).h;

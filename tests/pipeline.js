@@ -33,6 +33,15 @@ export function run() {
     }
   }
 
+  // a light straight above the star's top tip grazes the tip's edges; those
+  // edges used to read as facing away, leaving an 8 mm gap and a missed wedge
+  const graze = { widthMm: 200, maxDim: 200, despeckleMm2: 3, blurPx: 2, lightType: 'point', lightX: 100, lightY: -50, lightZ: 50,
+    minH: 0.5, maxH: 91, smoothMm: 0, bridgeGapMm: 0, maxStripMm: 5000, frameWalls: true };
+  const kg = runPipeline(generateSample('star'), graze);
+  const tipWall = kg.runs.some((r) => r.xs.some((x, i) => Math.abs(x - 94.4) < 1 && Math.abs(r.ys[i] - 27.7) < 1));
+  check('light above the star\'s tip: the grazing edges of the tip still get walls, IoU > 0.95', tipWall && kg.score.iou > 0.95,
+    `IoU ${num(kg.score.iou)}, missed ${num(kg.score.missed)}`);
+
   const s = withDefaults({});
   const out = runPipeline(generateSample('star'), {});
   const allTabs = out.runs.flatMap((r) => r.tabs);

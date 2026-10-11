@@ -70,6 +70,18 @@ export function smoothClosed(xs, ys, sigma) {
   return { xs: ox, ys: oy };
 }
 
+/** Unit normal toward the black at every point of a closed loop. */
+export function darkNormals(M, xs, ys) {
+  const n = xs.length, side = whiteSide(M, xs, ys), out = new Array(n);
+  for (let i = 0; i < n; i++) {
+    const a = (i - 1 + n) % n, b = (i + 1) % n;
+    const tx = xs[b] - xs[a], ty = ys[b] - ys[a], L = Math.hypot(tx, ty) || 1;
+    // left normal (ty, -tx) points to white when side > 0
+    out[i] = [(-side * ty) / L, (side * tx) / L];
+  }
+  return out;
+}
+
 /**
  * Which way is white? +1 if the white side is on the LEFT of the loop's
  * direction of travel as seen on the plan (y down: left of (1,0) is (0,-1)),

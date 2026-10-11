@@ -10,7 +10,7 @@
 
 import { withDefaults } from './core/units.js';
 import { buildMask } from './core/mask.js';
-import { traceBoundaries } from './core/boundaries.js';
+import { traceBoundaries, darkNormals } from './core/boundaries.js';
 import { makeLight, boundaryHeights, smoothHeights } from './core/shadowHeight.js';
 import { buildStrips } from './core/segments.js';
 import { findCorners } from './core/corners.js';
@@ -49,7 +49,7 @@ export function geometryFromMask(M, settings, onProgress = () => {}) {
   onProgress('heights');
   let capped = 0;
   for (const loop of loops) {
-    const { h, t } = boundaryHeights(M, light, loop.xs, loop.ys);
+    const { h, t } = boundaryHeights(M, light, loop.xs, loop.ys, darkNormals(M, loop.xs, loop.ys));
     loop.rawH = h;
     loop.t = t;
     const sm = smoothHeights(h, loop.step, s.smoothMm);
