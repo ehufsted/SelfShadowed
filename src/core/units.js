@@ -26,6 +26,12 @@ export const DEFAULTS = {
   lightX: -100, lightY: -100, lightZ: 130,
   lightAz: 315, lightElev: 35,
 
+  // ---- tone: how the image becomes shade
+  toneMode: 'threshold',  // 'threshold': black/white walls; 'lines': a line screen (screen.js)
+  screenMm: 6,         // line screen pitch: the gap between walls
+  screenMinMm: 0.5,    // thinnest shadow line worth a wall
+  toneGamma: 1,        // darkness = (1 - gray)^gamma
+
   // ---- walls
   minH: 2,             // lower walls are left out
   maxH: 80,            // taller walls are capped (their shadows fall short)
@@ -79,6 +85,7 @@ export function withDefaults(settings = {}) {
   // innerWalls: false (as older settings and the tests say it) means off
   if (settings.innerWalls === false) s.innerStyle = 'off';
   if (!['off', 'traced', 'grid'].includes(s.innerStyle)) s.innerStyle = 'traced';
+  if (!['threshold', 'lines'].includes(s.toneMode)) s.toneMode = 'threshold';
   if (!(s.widthMm > 0)) throw new Error('the plan width must be positive');
   if (s.lightType === 'point' && !(s.lightZ > 0)) throw new Error('the light must be above the ground');
   if (s.lightType === 'dir' && !(s.lightElev > 0 && s.lightElev < 90)) throw new Error('the light elevation must be between 0 and 90 degrees');

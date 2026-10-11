@@ -40,6 +40,25 @@ the threshold against.
 - **Painterly (Kuwahara):** flattens the image into even patches with crisp edges, stretched
   along the form, which the threshold turns into clean shapes.
 
+## Tone
+
+**Shade as** picks how the image becomes shade:
+
+- **Black & white (threshold):** the walls described above. Black regions are shaded,
+  white ones lit.
+- **Line screen (halftone):** walls across the light, one every *Screen pitch*: straight
+  lines for a directional light, circles round a point light's foot. Each wall shades the band
+  behind it in proportion to the image's gray there, giving thick shadow lines where it is
+  dark, thin ones where it is light, and none where it is white.
+  - A wall's height is whatever casts that line, so its top edge follows the image's tone
+    along it. The tallest wall is only pitch × tan(elevation) for a directional light, so
+    walls are low: raise the pitch or the light for taller ones.
+  - *Thinnest line* is the narrowest shadow worth a wall.
+  - *Tone gamma* reshapes the gray before it becomes darkness.
+  - The footer then shows a **tone error**: the cast lines and the image's darkness, both
+    blurred to the screen's scale (as the eye averages lines into gray), and their mean
+    difference. *Tone bias* is whether the screen comes out darker (+) or lighter (−) overall.
+
 ## The light
 
 - **Point** (a lamp): its position in mm from the image's top-left corner, plus its height

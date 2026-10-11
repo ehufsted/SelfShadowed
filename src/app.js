@@ -150,6 +150,7 @@ function writeControls() {
 function showLightRows() {
   for (const el of document.querySelectorAll('[data-light]')) el.hidden = el.dataset.light !== state.settings.lightType;
   for (const el of document.querySelectorAll('[data-inner]')) el.hidden = el.dataset.inner !== state.settings.innerStyle;
+  for (const el of document.querySelectorAll('[data-tone]')) el.hidden = el.dataset.tone !== state.settings.toneMode;
 }
 // ------------------------------------------------------------------ filters
 /** The Filters section: one card per filter, in chain order, built from the registry. */
@@ -347,7 +348,11 @@ function paint() {
   $('planColor').hidden = state.view !== 'plan';
   $('sheetPick').hidden = state.view !== 'sheets';
   $('rulersBox').hidden = state.view === '3d' || state.view === 'strips';
-  $('viewHint').textContent = HINTS[state.view];
+  const screenHints = {
+    shadow: 'The screen's shadow lines as they fall; the footer's tone error compares them, averaged at the screen's scale, with the image's gray',
+    plan: 'The image's gray under the screen's walls · drag, double-click and right-click tabs as usual',
+  };
+  $('viewHint').textContent = (state.result && state.result.toneMode === 'lines' && screenHints[state.view]) || HINTS[state.view];
   const res = state.result;
   const sw = stage.clientWidth, sh = stage.clientHeight;
   canvas.classList.toggle('free', state.view === '3d');
@@ -459,7 +464,12 @@ function paintPlan(res, sw, sh, check) {
   ctx.fillRect(0, 0, f.cw, f.ch);
   // built once per result, not on every paint (a drag repaints per mousemove)
   const key = check ? '_checkImg' : '_planImg';
-  const img = res[key] || (res[key] = check
+  const lines = res.toneMode === 'lines' && res.gray;
+  const img = res[key] || (res[key] = lines
+    // a screen: its cast lines over white, or the gray it should average to
+    ? rasterImage(res, check ? (i) => (res.shadow[i] ? [55, 55, 60] : [255, 255, 255])
+      : (i) => { const v = Math.round(150 + 105 * res.gray[i]); return [v, v, v]; })
+    : check
     ? rasterImage(res, (i) => {
       const t = res.dark[i], s = res.shadow[i];
       if (t && !s) return MISS_COLORS[KIND_CODES[res.diag.kinds[i]]] || [224, 80, 90];
@@ -832,10 +842,21 @@ canvas.addEventListener('wheel', (e) => {
 function updateStats() {
   const res = state.result, st = res.stats, sc = res.score;
   const pct = (v) => `${(100 * v).toFixed(1)}%`;
-  $('sIoU').textContent = sc.iou.toFixed(3);
-  $('sIoU').className = sc.iou < 0.85 ? 'warn' : '';
-  $('sMissed').textContent = pct(sc.missed);
-  $('sExtra').textContent = pct(sc.extra);
+  const screen = res.toneMode === 'lines';
+  // a screen is scored by tone (averaged at its own scale), not black-for-black
+  $('sScoreLabel').textContent = screen ? 'tone error' : 'IoU';
+  $('sMissedLabel').textContent = screen ? 'tone bias' : 'missed';
+  $('sExtraBox').hidden = screen;
+  if (screen) {
+    $('sIoU').textContent = sc.toneErr.toFixed(3);
+    $('sIoU').className = sc.toneErr > 0.1 ? 'warn' : '';
+    $('sMissed').textContent = `${sc.toneBias >= 0 ? '+' : ''}${(100 * sc.toneBias).toFixed(1)}%`;
+  } else {
+    $('sIoU').textContent = sc.iou.toFixed(3);
+    $('sIoU').className = sc.iou < 0.85 ? 'warn' : '';
+    $('sMissed').textContent = pct(sc.missed);
+    $('sExtra').textContent = pct(sc.extra);
+  }
   $('sStrips').textContent = String(st.strips);
   $('sLength').textContent = `${(st.lengthMm / 1000).toFixed(2)} m`;
   $('sMaxH').textContent = `${st.maxWallMm.toFixed(1)} mm`;

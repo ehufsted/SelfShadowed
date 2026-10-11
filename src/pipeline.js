@@ -23,6 +23,7 @@ import { diagnoseMisses } from './core/diagnose.js';
 import { wallClashes } from './core/clearance.js';
 import { innerWalls } from './core/innerWalls.js';
 import { gridWalls } from './core/gridWalls.js';
+import { screenWalls, toneScore } from './core/screen.js';
 
 /** The settings computeGeometry depends on; anything else only needs buildKit. */
 export const GEOMETRY_KEYS = [
@@ -66,6 +67,19 @@ export function geometryFromMask(M, settings, onProgress = () => {}) {
   return { M, loops, light, step, capped };
 }
 
+/**
+ * Ids, and join numbers between consecutive pieces flagged joinsNext, from
+ * `id` and `join` on. In place.
+ */
+function numberWalls(walls, id, join) {
+  walls.forEach((r, k) => {
+    r.id = id++;
+    if (k > 0 && walls[k - 1].joinsNext) r.joinStart = walls[k - 1].joinEnd;
+    if (r.joinsNext) r.joinEnd = join++;
+  });
+  for (const r of walls) delete r.joinsNext;   // only after: the next piece reads it
+}
+
 /** Heights -> the kit and its check. */
 export function buildKit(geom, settings, onProgress = () => {}) {
   const s = withDefaults(settings);
@@ -73,22 +87,28 @@ export function buildKit(geom, settings, onProgress = () => {}) {
   const warnings = [];
 
   onProgress('strips');
-  const { strips: runs, dropped } = buildStrips(M, loops, s);
-  if (dropped) warnings.push(`${dropped} wall${dropped > 1 ? 's' : ''} shorter than the min strip length left out`);
+  const lines = s.toneMode === 'lines';
+  let runs;
+  if (lines) {
+    // a line screen replaces the boundary and inner walls (screen.js)
+    const sc = screenWalls(M, light, s, maxStripLength(s));
+    runs = sc.runs;
+    numberWalls(runs, 1, 1);
+    if (sc.capped) warnings.push(`screen walls capped at the max height (${sc.capped} points): the darkest lines come out thinner`);
+  } else {
+    const b = buildStrips(M, loops, s);
+    runs = b.strips;
+    if (b.dropped) warnings.push(`${b.dropped} wall${b.dropped > 1 ? 's' : ''} shorter than the min strip length left out`);
+  }
 
   // inner walls carry on the shade where capped walls' shadows fall short
-  if (s.innerStyle !== 'off') {
+  if (!lines && s.innerStyle !== 'off') {
     onProgress('inner walls');
     let id = runs.reduce((m, r) => Math.max(m, r.id), 0) + 1;
     let join = runs.reduce((m, r) => Math.max(m, r.joinStart || 0, r.joinEnd || 0), 0) + 1;
     const inner = (s.innerStyle === 'grid' ? gridWalls : innerWalls)(M, light, runs, s, maxStripLength(s));
     if (inner.limitHit) warnings.push('inner walls stopped at their layer limit; raise the max height');
-    inner.forEach((r, k) => {
-      r.id = id++;
-      if (k > 0 && inner[k - 1].joinsNext) r.joinStart = inner[k - 1].joinEnd;
-      if (r.joinsNext) r.joinEnd = join++;
-    });
-    for (const r of inner) delete r.joinsNext;   // only after: the next piece reads it
+    numberWalls(inner, id, join);
     runs.push(...inner);
   }
 
@@ -148,13 +168,28 @@ export function buildKit(geom, settings, onProgress = () => {}) {
 
   onProgress('shadow check');
   const shadow = renderShadow(runs, light, M);
-  const score = compareShadow(shadow, M.dark);
-  const diag = diagnoseMisses(M, light, loops, runs, shadow, s);
-  // capped walls whose shortfall nothing made up (inner walls off, or none fit)
-  if (diag.counts.capped > 20) {
-    warnings.push(`${diag.counts.capped} px of black left unshaded where walls are capped at the max height`);
+  let score, diag, seen = null;
+  if (lines) {
+    // a screen is judged by its averaged tone, not by black-for-black (screen.js)
+    const t = toneScore(M, shadow, s);
+    score = { iou: NaN, missed: NaN, extra: NaN, toneErr: t.toneErr, toneBias: t.toneBias };
+    seen = t.seen;
+    diag = { kinds: new Uint8Array(M.w * M.h), counts: {}, groups: [] };
+  } else {
+    score = compareShadow(shadow, M.dark);
+    diag = diagnoseMisses(M, light, loops, runs, shadow, s);
+    // capped walls whose shortfall nothing made up (inner walls off, or none fit)
+    if (diag.counts.capped > 20) {
+      warnings.push(`${diag.counts.capped} px of black left unshaded where walls are capped at the max height`);
+    }
+    diag.groups = diag.groups.slice(0, 60);
   }
-  diag.groups = diag.groups.slice(0, 60);
+  // many low strips (a screen's light lines) would each say so: once, counted
+  const low = warnings.filter((w) => /too low for all of its labels/.test(w)).length;
+  if (low > 3) {
+    for (let i = warnings.length - 1; i >= 0; i--) if (/too low for all of its labels/.test(warnings[i])) warnings.splice(i, 1);
+    warnings.push(`${low} strips too low for all of their labels`);
+  }
 
   let total = 0, maxWall = 0, nTabs = 0, bad = 0;
   for (const r of runs) {
@@ -168,7 +203,7 @@ export function buildKit(geom, settings, onProgress = () => {}) {
     dark: M.dark,
     gray: M.gray,   // the filtered gray image the threshold read (undefined for test masks)
     loops: loops.map((l) => ({ xs: l.xs, ys: l.ys, h: l.h, border: l.border })),
-    light, runs, flats, sheets, shadow, score, diag, clashes, warnings,
+    light, runs, flats, sheets, shadow, score, diag, clashes, warnings, toneMode: s.toneMode, seen,
     stats: {
       strips: runs.length, lengthMm: total, maxWallMm: maxWall, tabs: nTabs, badTabs: bad,
       sheets: sheets.length, corners: runs.reduce((a, r) => a + r.corners.length, 0),
