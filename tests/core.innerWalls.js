@@ -1,0 +1,63 @@
+// core/innerWalls.js: where walls are capped at maxH, inner walls standing in
+// the black carry the shade on, layer by layer, and run straighter than the
+// edge they follow.
+
+import { check, section, num, maskOf, plain } from './runner.js';
+import { geometryFromMask, buildKit } from '../src/pipeline.js';
+import { sampleField } from '../src/core/shadowHeight.js';
+import { vertexTurns } from '../src/core/corners.js';
+import { simplifyOpen, innerWalls } from '../src/core/innerWalls.js';
+import { withDefaults } from '../src/core/units.js';
+
+const kit = (M, s) => buildKit(geometryFromMask(M, s), s);
+const totalTurn = (r) => vertexTurns(r).reduce((a, b) => a + b, 0);
+
+export function run() {
+  section('core.innerWalls', 'Capped walls cast short shadows; inner walls behind their tips, inside the black, carry the shade on, and may run straighter than the tip line they follow.');
+
+  // a 70 mm long black band lit end-on from the left; 35 degrees and
+  // maxH 15 cast 21.4 mm, so it takes the boundary wall and three inner layers
+  const band = maskOf(120, 50, 1, (x, y) => x >= 20 && x < 90 && y >= 10 && y < 40);
+  const s = { ...plain, lightType: 'dir', lightAz: 270, lightElev: 35, maxH: 15, minH: 1 };
+  const off = kit(band, { ...s, innerWalls: false });
+  const on = kit(band, { ...s, innerWalls: true });
+  const inner = on.runs.filter((r) => r.inner);
+  const layers = Math.max(0, ...inner.map((r) => r.inner));
+  check('without inner walls a capped wall shades only its first 21 mm', off.score.iou < 0.4, `IoU ${num(off.score.iou)}`);
+  check('with them, three layers of inner walls shade the rest', layers === 3 && on.score.iou > 0.97,
+    `${inner.length} inner wall(s) in ${layers} layer(s), IoU ${num(on.score.iou)}`);
+  const inBlack = inner.every((r) => Array.from(r.xs).every((x, i) => sampleField(band, x, r.ys[i]) < 0.5));
+  check('every inner wall stands in the black', inBlack);
+  check('every wall stays within the max height', on.runs.every((r) => Math.max(...r.h) <= s.maxH + 1e-9));
+  const lit = inner.every((r) => {
+    const m = r.xs.length >> 1, tx = r.xs[m + 1] - r.xs[m - 1], ty = r.ys[m + 1] - r.ys[m - 1];
+    return ty * -1 + -tx * 0 > 0;   // left normal . toward the light (-1, 0)
+  });
+  check('inner walls run with the light on their left, like every wall', lit);
+  check('they get tabs and slots like any wall', inner.every((r) => r.tabs.length >= 1) &&
+    on.sheets[0].inner.length === on.runs.reduce((a, r) => a + r.tabs.length, 0));
+
+  // a wavy lit edge: its tip line is just as wavy; straightened, the inner
+  // walls turn far less and still close the shade
+  const wavy = maskOf(140, 60, 1, (x, y) => x >= 20 + 3 * Math.sin(y / 4) && x < 60 && y >= 5 && y < 55);
+  const ws = { ...s, maxH: 12 };
+  const fine = kit(wavy, { ...ws, innerWalls: true, innerSimplifyMm: 0.25 });
+  const straight = kit(wavy, { ...ws, innerWalls: true, innerSimplifyMm: 3 });
+  const turnOf = (k) => k.runs.filter((r) => r.inner).reduce((a, r) => a + totalTurn(r), 0);
+  check('straightened inner walls turn far less than ones that follow the wavy edge', turnOf(straight) < 0.5 * turnOf(fine),
+    `${num(turnOf(fine), 0)} deg -> ${num(turnOf(straight), 0)} deg in all`);
+  check('...and shade as well', straight.score.iou > 0.95 && straight.score.iou >= fine.score.iou - 0.01,
+    `IoU ${num(fine.score.iou)} -> ${num(straight.score.iou)}`);
+
+  // longer than the stock: split. (Boundary walls are split first, so each
+  // piece's inner wall is usually short enough already; ask for less.)
+  const geo = geometryFromMask(band, s);
+  const whole = buildKit(geo, { ...s, innerWalls: false });
+  const pieces = innerWalls(band, geo.light, whole.runs, withDefaults(s), 10);
+  check('an inner wall longer than the stock is split, each piece but the last joining the next',
+    pieces.length > 3 && pieces.every((r) => r.L <= 10 + 1e-9) && pieces.some((r) => r.joinsNext) && !pieces[pieces.length - 1].joinsNext,
+    `${pieces.length} pieces: ${pieces.map((r) => num(r.L, 1)).join(', ')} mm`);
+
+  const P = simplifyOpen([0, 1, 2, 3, 4], [0, 0.1, 0, -0.1, 0], 0.5);
+  check('open simplification keeps both ends', P.xs.length === 2 && P.xs[0] === 0 && P.xs[1] === 4);
+}

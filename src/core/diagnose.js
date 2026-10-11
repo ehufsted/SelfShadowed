@@ -25,7 +25,7 @@ import { project, cumLength } from './geometry.js';
 export const KINDS = {
   hairline: { label: 'hairline between walls', advice: 'raise Step overlap' },
   short: { label: 'wall too low', advice: 'lower Height smoothing' },
-  capped: { label: 'wall capped at max height', advice: 'raise Max height' },
+  capped: { label: 'wall capped at max height', advice: 'turn on Inner walls, or raise Max height' },
   low: { label: 'below min height', advice: 'lower Min height' },
   dropped: { label: 'wall left out', advice: 'lower Min strip length or raise Bridge gaps' },
   edge: { label: 'black at the image edge', advice: 'turn on Frame walls' },
@@ -67,6 +67,11 @@ export function diagnoseMisses(M, light, loops, runs, shadow, s) {
   const near = 1.5 * dpx;
   const runPts = grid(2), loopPts = grid(2);
   runs.forEach((r, ri) => { for (let m = 0; m < r.xs.length; m++) runPts.add(r.xs[m], r.ys[m], [ri, m]); });
+  // inner walls stand inside the black, so a ray walked back from a miss can
+  // meet one before it reaches the boundary: that wall is the one responsible
+  const innerPts = grid(2);
+  let anyInner = false;
+  runs.forEach((r, ri) => { if (r.inner) { anyInner = true; for (let m = 0; m < r.xs.length; m++) innerPts.add(r.xs[m], r.ys[m], [ri, m]); } });
   // arc length along each loop (its points are not evenly spaced at height steps)
   const loopS = loops.map((l) => cumLength(l.xs, l.ys));
   loops.forEach((l, li) => { for (let m = 0; m < l.xs.length; m++) loopPts.add(l.xs[m], l.ys[m], [li, m]); });
@@ -86,13 +91,18 @@ export function diagnoseMisses(M, light, loops, runs, shadow, s) {
       const d = Math.hypot(light.x - qx, light.y - qy) || 1;
       bx = (light.x - qx) / d; by = (light.y - qy) / d;
     }
-    let t = 0;
+    let t = 0, viaInner = false;
     const st = 0.25 * dpx;
-    while (t < tMax && sampleField(M, qx + t * bx, qy + t * by) < LEVEL) t += st;
-    // refine the crossing
-    let a = Math.max(0, t - st), b = t;
-    for (let k = 0; k < 12; k++) { const m = (a + b) / 2; if (sampleField(M, qx + m * bx, qy + m * by) < LEVEL) a = m; else b = m; }
-    t = (a + b) / 2;
+    while (t < tMax && sampleField(M, qx + t * bx, qy + t * by) < LEVEL) {
+      if (anyInner && t > dpx && innerPts.nearest(qx + t * bx, qy + t * by, 0.5 * dpx)) { viaInner = true; break; }
+      t += st;
+    }
+    if (!viaInner) {
+      // refine the crossing
+      let a = Math.max(0, t - st), b = t;
+      for (let k = 0; k < 12; k++) { const m = (a + b) / 2; if (sampleField(M, qx + m * bx, qy + m * by) < LEVEL) a = m; else b = m; }
+      t = (a + b) / 2;
+    }
     const ex = qx + t * bx, ey = qy + t * by;
     const outside = ex < 0.5 * dpx || ey < 0.5 * dpx || ex > M.W - 0.5 * dpx || ey > M.H - 0.5 * dpx;
     const sd = shadowDir(light, ex, ey);

@@ -25,7 +25,7 @@ export function run() {
   check('...and the group reports the height that is needed', Math.abs(tall.diag.groups[0].need - want) < 1, `${num(tall.diag.groups[0].need, 2)} vs ${num(want, 2)}`);
 
   // max height too low: capped
-  const capped = kit(band, { ...base, maxH: 10 });
+  const capped = kit(band, { ...base, maxH: 10, innerWalls: false });
   check('max height below the wall needed: the misses are "capped", naming the strip', main(capped)[0] === 'capped' && capped.diag.groups[0].strip === capped.runs[0].id,
     JSON.stringify(capped.diag.counts));
 

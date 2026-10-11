@@ -8,7 +8,7 @@
 //   buildKit          heights -> strips -> corners, tabs -> flat outlines,
 //                     ground slots, packed sheets -> the shadow check
 
-import { withDefaults } from './core/units.js';
+import { withDefaults, maxStripLength } from './core/units.js';
 import { buildMask } from './core/mask.js';
 import { traceBoundaries, darkNormals, whiteSide } from './core/boundaries.js';
 import { makeLight, refineSteps, smoothHeights } from './core/shadowHeight.js';
@@ -21,6 +21,7 @@ import { packShelves } from './core/packing.js';
 import { renderShadow, compareShadow } from './core/shadowRender.js';
 import { diagnoseMisses } from './core/diagnose.js';
 import { wallClashes } from './core/clearance.js';
+import { innerWalls } from './core/innerWalls.js';
 
 /** The settings computeGeometry depends on; anything else only needs buildKit. */
 export const GEOMETRY_KEYS = [
@@ -69,11 +70,27 @@ export function buildKit(geom, settings, onProgress = () => {}) {
   const s = withDefaults(settings);
   const { M, loops, light, step } = geom;
   const warnings = [];
-  if (geom.capped) warnings.push(`walls capped at the max height (${geom.capped} points): their shadows fall short`);
 
   onProgress('strips');
   const { strips: runs, dropped } = buildStrips(M, loops, s);
   if (dropped) warnings.push(`${dropped} wall${dropped > 1 ? 's' : ''} shorter than the min strip length left out`);
+
+  // inner walls carry on the shade where capped walls' shadows fall short
+  if (s.innerWalls) {
+    onProgress('inner walls');
+    let id = runs.reduce((m, r) => Math.max(m, r.id), 0) + 1;
+    let join = runs.reduce((m, r) => Math.max(m, r.joinStart || 0, r.joinEnd || 0), 0) + 1;
+    const inner = innerWalls(M, light, runs, s, maxStripLength(s));
+    inner.forEach((r, k) => {
+      r.id = id++;
+      if (k > 0 && inner[k - 1].joinsNext) r.joinStart = inner[k - 1].joinEnd;
+      if (r.joinsNext) r.joinEnd = join++;
+      delete r.joinsNext;
+    });
+    runs.push(...inner);
+  } else if (geom.capped) {
+    warnings.push(`walls capped at the max height (${geom.capped} points): their shadows fall short (inner walls are off)`);
+  }
 
   onProgress('tabs');
   let editsDropped = 0;

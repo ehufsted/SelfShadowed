@@ -27,6 +27,8 @@ export const DEFAULTS = {
   minH: 2,             // lower walls are left out
   maxH: 80,            // taller walls are capped (their shadows fall short)
   smoothMm: 1,         // height smoothing along the boundary, sigma
+  innerWalls: true,    // behind walls capped at maxH, more walls carry the shade on
+  innerSimplifyMm: 2,  // how far an inner wall may stray from the tip line, to run straighter
   stepOverlapMm: 0.5,  // at a height step, the taller side carries on this far (see refineSteps)
   minRunMm: 8,         // shorter walls are left out (8 fits one tab)
   bridgeGapMm: 2,      // gaps in a wall shorter than this are filled at minH

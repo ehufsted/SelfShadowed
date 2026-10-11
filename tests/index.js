@@ -13,6 +13,7 @@ import * as exportMod from './core.export.js';
 import * as shadowRender from './core.shadowRender.js';
 import * as diagnose from './core.diagnose.js';
 import * as clearance from './core.clearance.js';
+import * as innerWalls from './core.innerWalls.js';
 import * as pipeline from './pipeline.js';
 
 export const SECTIONS = [
@@ -27,6 +28,7 @@ export const SECTIONS = [
   ['core.shadowRender', shadowRender],
   ['core.diagnose', diagnose],
   ['core.clearance', clearance],
+  ['core.innerWalls', innerWalls],
   ['pipeline', pipeline],
 ];
 

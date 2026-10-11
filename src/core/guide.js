@@ -56,7 +56,7 @@ export function guideHTML(res, s, name) {
   const rows = res.runs.map((r) => {
     const tall = Math.max(...r.h);
     const joins = [r.joinStart && `start J${r.joinStart}`, r.joinEnd && `end J${r.joinEnd}`].filter(Boolean).join(', ') || '—';
-    return `<tr><td>${r.id}</td><td>${fmt(r.L, 1)}</td><td>${fmt(tall, 1)}</td><td>${r.tabs.length}${r.tabs.some((t) => !t.ok) ? ' ⚠' : ''}</td><td>${r.corners.length}</td><td>${joins}</td><td>${r.sheet ?? '—'}</td></tr>`;
+    return `<tr><td>${r.id}${r.inner ? '<br><small>inner</small>' : ''}</td><td>${fmt(r.L, 1)}</td><td>${fmt(tall, 1)}</td><td>${r.tabs.length}${r.tabs.some((t) => !t.ok) ? ' ⚠' : ''}</td><td>${r.corners.length}</td><td>${joins}</td><td>${r.sheet ?? '—'}</td></tr>`;
   }).join('\n');
   const sc = res.score;
   return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(name)} — assembly</title>

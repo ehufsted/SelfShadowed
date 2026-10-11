@@ -377,6 +377,13 @@ function paintPlan(res, sw, sh, check) {
           : heightColor(r.h[i] / maxH);
       ctx.beginPath(); ctx.moveTo(X(r.xs[i]), Y(r.ys[i])); ctx.lineTo(X(r.xs[i + 1]), Y(r.ys[i + 1])); ctx.stroke();
     }
+    if (r.inner) {
+      // inner walls: a dashed white line over their color
+      ctx.save(); ctx.setLineDash([3, 3]); ctx.strokeStyle = '#ffffffcc'; ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      r.xs.forEach((x, i) => (i ? ctx.lineTo(X(x), Y(r.ys[i])) : ctx.moveTo(X(x), Y(r.ys[i]))));
+      ctx.stroke(); ctx.restore();
+    }
     if (check) continue;
     // bends
     ctx.strokeStyle = '#000';
@@ -487,7 +494,7 @@ function paintStrips(res, sw) {
     ctx.fillStyle = '#000';
     ctx.font = 'bold 12px system-ui, sans-serif';
     const joins = [r.joinStart && `from J${r.joinStart}`, r.joinEnd && `to J${r.joinEnd}`].filter(Boolean).join(', ');
-    ctx.fillText(`${r.id}  ·  ${r.L.toFixed(1)} mm  ·  tallest ${Math.max(...r.h).toFixed(1)} mm  ·  ${r.tabs.length} tabs, ${r.corners.length} bends${joins ? '  ·  ' + joins : ''}`, row.x0, row.yBase - Math.max(...r.h) * k - 6);
+    ctx.fillText(`${r.id}${r.inner ? ' (inner wall)' : ''}  ·  ${r.L.toFixed(1)} mm  ·  tallest ${Math.max(...r.h).toFixed(1)} mm  ·  ${r.tabs.length} tabs, ${r.corners.length} bends${joins ? '  ·  ' + joins : ''}`, row.x0, row.yBase - Math.max(...r.h) * k - 6);
     // curvature: red band under the floor line where no tab can go
     ctx.fillStyle = '#e06c7555';
     for (let i = 0; i + 1 < r.s.length; i++) if (r.turn[i] > s.maxTabTurnDeg) ctx.fillRect(X(r.s[i]), Y(0), (r.s[i + 1] - r.s[i]) * k + 0.5, T * k);

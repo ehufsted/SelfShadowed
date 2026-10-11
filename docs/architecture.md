@@ -117,6 +117,28 @@ pixel. It then names the cause by what stands at E: nothing (and why not), a wal
 or a wall tall enough, which leaves a hairline between two walls. The pipeline returns these
 causes per pixel and in groups, and the app colors and lists them.
 
+### Inner walls
+
+A wall capped at maxH casts a short shadow, which ends at a tip line inside the black.
+`core/innerWalls.js` stands a second wall just behind that line, inside the first shadow.
+That wall is fully lit, because the first shadow reaches the floor exactly at the tip, and
+its height is measured from where it stands, like any wall's. If it is capped too, the same
+step repeats, up to 4 layers.
+
+The path is free. It only has to meet every ray of the capped stretch farther along than
+the boundary but no farther than the tip (or a gap opens), and stay in the black. So the tip
+line is pulled back by the overlap and simplified. The simplified path is then moved back
+toward the light by its worst overshoot past the tip. It is accepted only if every ray
+meets it in range and every point of it is black; otherwise the tolerance is halved and it
+is tried again.
+
+Inner walls are ordinary runs (`run.inner` = layer): tabs, slots, strips, clash checks and
+the shadow check all treat them like any other wall. When the diagnosis walks back from a
+miss and meets an inner wall before reaching the boundary, it blames that inner wall.
+
+The caveat: inner walls stand in the black, so their thin top edges can be seen from some
+viewing angles.
+
 ### Which face is which
 
 Walls run with white (the lit side) on their left. The flat strip is drawn with u
