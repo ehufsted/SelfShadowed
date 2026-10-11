@@ -3,7 +3,7 @@
 // check's IoU, from the walls as built (minH, dropped strips, smoothing and all).
 
 import { check, section, num, maskOf, plain } from './runner.js';
-import { runPipeline, geometryFromMask, buildKit } from '../src/pipeline.js';
+import { runPipeline, computeGeometry, geometryFromMask, buildKit } from '../src/pipeline.js';
 import { generateSample } from '../src/app/samples.js';
 import { withDefaults, maxStripLength } from '../src/core/units.js';
 import { chordTurn } from '../src/core/geometry.js';
@@ -41,6 +41,31 @@ export function run() {
   const tipWall = kg.runs.some((r) => r.xs.some((x, i) => Math.abs(x - 94.4) < 1 && Math.abs(r.ys[i] - 27.7) < 1));
   check('light above the star\'s tip: the grazing edges of the tip still get walls, IoU > 0.95', tipWall && kg.score.iou > 0.95,
     `IoU ${num(kg.score.iou)}, missed ${num(kg.score.missed)}`);
+
+  // rings, light above the top: rays grazing each white hole make the needed
+  // shadow jump; walls interpolated across the jump left lines of missed
+  // black running away from the light. What is left: slivers along the edges,
+  // and a few pixels right at the tangent points, where the traced wall line
+  // sits ~0.2 px off the edge and a grazing ray crosses it where the wall has
+  // already ended (snapping the line onto the edge removes those but costs
+  // more elsewhere -- see docs/architecture.md, "Grazing rays").
+  const ringsS = { ...graze, maxH: 900, minRunMm: 1, bridgeGapMm: 1 };
+  const geo = computeGeometry(generateSample('rings'), ringsS);
+  const kr2 = buildKit(geo, ringsS);
+  const steps = geo.loops.reduce((a, l) => a + l.breaks.reduce((x, y) => x + y, 0), 0);
+  let deep = 0, worst = 0;
+  const { w: rw, h: rh, dpx: rd } = kr2.plan;
+  for (let j = 0; j < rh; j++) for (let i = 0; i < rw; i++) {
+    const k = j * rw + i;
+    if (!kr2.dark[k] || kr2.shadow[k]) continue;
+    const x = (i + 0.5) * rd, y = (j + 0.5) * rd;
+    let d = Infinity;
+    for (const l of geo.loops) for (let m = 0; m < l.xs.length; m++) d = Math.min(d, Math.hypot(l.xs[m] - x, l.ys[m] - y));
+    worst = Math.max(worst, d);
+    if (d > 1) deep++;
+  }
+  check('rings lit from above: height steps found where rays graze the white holes; IoU > 0.985, at most 10 px missed more than 1 mm from an edge',
+    steps >= 4 && deep <= 10 && kr2.score.iou > 0.985, `${steps} steps, ${deep} deep misses, farthest miss ${num(worst, 2)} mm from an edge, IoU ${num(kr2.score.iou)}`);
 
   const s = withDefaults({});
   const out = runPipeline(generateSample('star'), {});

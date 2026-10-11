@@ -80,17 +80,35 @@ export function buildStrips(M, loops, s) {
 
     const side = whiteSide(M, loop.xs, loop.ys);
     for (let idx of stretches) {
-      if ((idx.length - 1) * step < s.minRunMm) { dropped++; continue; }
-      if (side < 0) idx = idx.slice().reverse();   // 4. white on the left
+      // true arc length: points are evenly spaced except at height steps,
+      // where refineSteps added a close pair
+      const cum = [0];
+      for (let q = 1; q < idx.length; q++) {
+        cum.push(cum[q - 1] + Math.hypot(loop.xs[idx[q]] - loop.xs[idx[q - 1]], loop.ys[idx[q]] - loop.ys[idx[q - 1]]));
+      }
+      const L = cum[cum.length - 1];
+      if (L < s.minRunMm) { dropped++; continue; }
+      if (side < 0) {                              // 4. white on the left
+        idx = idx.slice().reverse();
+        for (let q = 0; q < cum.length; q++) cum[q] = L - cum[q];
+        cum.reverse();
+      }
       const xs = idx.map((k) => loop.xs[k]), ys = idx.map((k) => loop.ys[k]);
       const hs = idx.map((k) => hh[k]);
-      const L = (idx.length - 1) * step;
       const pieces = Math.max(1, Math.ceil(L / maxLen - 1e-9));
+      // piece boundaries at the last vertex at or before each equal division of L
+      const cut = [0];
+      for (let p = 1; p < pieces; p++) {
+        const want = (p * L) / pieces;
+        let q = cut[cut.length - 1] + 1;
+        while (q < cum.length - 2 && cum[q + 1] <= want) q++;
+        cut.push(q);
+      }
+      cut.push(idx.length - 1);
       const loopJoin = closedLoop ? nextJoin++ : null;
       let prevJoin = loopJoin;
       for (let p = 0; p < pieces; p++) {
-        const a = Math.round((p * (idx.length - 1)) / pieces);
-        const b = Math.round(((p + 1) * (idx.length - 1)) / pieces);
+        const a = cut[p], b = cut[p + 1];
         const run = makeRun(xs.slice(a, b + 1), ys.slice(a, b + 1));
         const last = p === pieces - 1;
         const joinEnd = last ? loopJoin : nextJoin++;

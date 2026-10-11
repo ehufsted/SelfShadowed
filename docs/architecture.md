@@ -57,6 +57,42 @@ are treated one at a time, so a wall's shadow that falls on another wall is igno
 shadow check still measures the true result, because the floor shadow of a set of opaque
 walls is the union of their individual floor shadows.
 
+### Height steps
+
+The shadow a boundary point needs can jump. At the ray that just grazes a white hole
+beyond it:
+
+- rays on one side stop at the hole, so their shadows are short;
+- rays on the other side run on past it, so their shadows are long.
+
+A wall interpolated between two samples that straddle that ray casts a straight far edge
+from one shadow tip to the other. That cuts a wedge off the shadow, which shows up as a line
+of missed black running away from the light (the rings sample with a light above it).
+
+So `refineSteps` checks neighbouring shadow lengths. Where they differ by more than
+max(1 mm, 4 px), it bisects the switch along the segment and inserts two points there, a
+hair apart, one with each shadow. The wall gets a vertical step at exactly the grazing ray.
+`smoothHeights` stops at these breaks and does not smooth across them. Because points are
+no longer evenly spaced, strip lengths come from true arc length, not point count.
+
+### Grazing rays
+
+Which side of a boundary point is lit is decided by the boundary's normal toward the black.
+The ray is then marched until it actually enters the black before its exit is looked for.
+
+A single fixed step along the ray used to decide this, which failed at grazing angles. A
+traced point sits up to about 0.2 px off the true 0.5 line, and at 14° a step barely
+crosses it. Lit edges read as facing away and lost their walls.
+
+The same 0.2 px offset leaves a few missed pixels right at tangent points. A grazing ray can
+cross the traced wall line just past where the wall ends. Snapping the line onto the edge
+(Newton steps on the field) removes those, but it was tried and reverted:
+
+- Snapped line used for the walls: the line follows the bilinear field's pixel-scale kinks.
+  Strips trace 5% long again on a binary disc, and the extra curvature noise costs tabs.
+- Snapped points used only to compute heights: the wall stands on one line while its
+  height is measured from another, which adds slivers everywhere. IoU went down overall.
+
 ### Which face is which
 
 Walls run with white (the lit side) on their left. The flat strip is drawn with u

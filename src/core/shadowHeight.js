@@ -125,23 +125,85 @@ export function boundaryHeights(M, light, xs, ys, darkNormals = null) {
 }
 
 /**
+ * Exact steps in a closed loop's heights.
+ *
+ * The shadow a boundary point needs can JUMP: at the ray that just grazes a
+ * white hole beyond it, rays on one side stop at the hole (short shadow), rays
+ * on the other run on past it (long). Between two samples straddling such a
+ * ray, a wall interpolated from one height to the other casts a straight far
+ * edge from one shadow tip to the other, which cuts a wedge off the shadow the
+ * long side needs -- a line of missed black running away from the light.
+ *
+ * So where neighboring shadow lengths differ by more than `jump`, the switch
+ * is bisected along the segment between them and the loop gets two points
+ * there, a hair apart, one with each shadow: the wall has a vertical step at
+ * exactly the grazing ray.
+ *
+ * @returns the loop with points inserted: {xs, ys, h, t, border, normals, breaks}
+ *          breaks[i] = 1 when there is a step between point i and point i+1
+ */
+export function refineSteps(M, light, loop, normals, jump) {
+  const { xs, ys } = loop, n = xs.length;
+  const { h, t } = boundaryHeights(M, light, xs, ys, normals);
+  const O = { xs: [], ys: [], h: [], t: [], border: [], normals: [], breaks: [] };
+  const tAt = (x, y, nrm) => {
+    const d = shadowDir(light, x, y);
+    if (!d) return { t: 0, h: 0 };
+    const tt = shadowLength(M, x, y, d.dx, d.dy, nrm);
+    return { t: tt, h: heightFor(light, d.r, tt) };
+  };
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    O.xs.push(xs[i]); O.ys.push(ys[i]); O.h.push(h[i]); O.t.push(t[i]);
+    O.border.push(loop.border[i]); O.normals.push(normals[i]);
+    O.breaks.push(0);
+    if (!(Math.abs(t[i] - t[j]) > jump)) continue;
+    const nrm = normals[i];
+    let a = 0, b = 1;
+    for (let k = 0; k < 30; k++) {
+      const m = (a + b) / 2;
+      const r = tAt(xs[i] + m * (xs[j] - xs[i]), ys[i] + m * (ys[j] - ys[i]), nrm);
+      if (Math.abs(r.t - t[i]) < Math.abs(r.t - t[j])) a = m; else b = m;
+    }
+    for (const f of [a, b]) {
+      const x = xs[i] + f * (xs[j] - xs[i]), y = ys[i] + f * (ys[j] - ys[i]);
+      const r = tAt(x, y, nrm);
+      O.xs.push(x); O.ys.push(y); O.h.push(r.h); O.t.push(r.t);
+      O.border.push(loop.border[i]); O.normals.push(nrm);
+      O.breaks.push(f === a ? 1 : 0);
+    }
+  }
+  return {
+    xs: Float64Array.from(O.xs), ys: Float64Array.from(O.ys), h: Float64Array.from(O.h), t: Float64Array.from(O.t),
+    border: Uint8Array.from(O.border), normals: O.normals, breaks: Uint8Array.from(O.breaks),
+  };
+}
+
+/**
  * Gaussian smoothing of heights along a closed loop, over the walls only: a
  * zero stays zero and does not pull its neighbors down, so a wall's ends keep
- * their height instead of being smeared toward the floor.
+ * their height instead of being smeared toward the floor. Nor does it reach
+ * across a step (breaks[i]: a step between i and i+1, see refineSteps).
  */
-export function smoothHeights(h, step, sigmaMm) {
+export function smoothHeights(h, step, sigmaMm, breaks = null) {
   const n = h.length;
   if (!(sigmaMm > 0) || n < 3) return Float64Array.from(h);
   const sig = sigmaMm / step, r = Math.min(Math.floor(n / 2), Math.ceil(3 * sig));
   const k = new Float64Array(2 * r + 1);
   for (let i = -r; i <= r; i++) k[i + r] = Math.exp(-(i * i) / (2 * sig * sig));
+  const at = (q) => (((q % n) + n) % n);
   const out = new Float64Array(n);
   for (let i = 0; i < n; i++) {
     if (!(h[i] > 0)) continue;
-    let s = 0, ws = 0;
-    for (let j = -r; j <= r; j++) {
-      const v = h[(((i + j) % n) + n) % n];
-      if (v > 0) { s += v * k[j + r]; ws += k[j + r]; }
+    let s = h[i] * k[r], ws = k[r];
+    for (const dir of [1, -1]) {
+      for (let j = 1; j <= r; j++) {
+        const q = at(i + dir * j);
+        // crossing from q-dir to q: the break sits on the lower index of the pair
+        if (breaks && breaks[dir > 0 ? at(q - 1) : q]) break;
+        const v = h[q];
+        if (v > 0) { s += v * k[j + r]; ws += k[j + r]; }
+      }
     }
     out[i] = s / ws;
   }

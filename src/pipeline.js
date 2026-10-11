@@ -11,7 +11,7 @@
 import { withDefaults } from './core/units.js';
 import { buildMask } from './core/mask.js';
 import { traceBoundaries, darkNormals } from './core/boundaries.js';
-import { makeLight, boundaryHeights, smoothHeights } from './core/shadowHeight.js';
+import { makeLight, refineSteps, smoothHeights } from './core/shadowHeight.js';
 import { buildStrips } from './core/segments.js';
 import { findCorners } from './core/corners.js';
 import { placeTabs, tabTurnAt } from './core/tabs.js';
@@ -48,11 +48,13 @@ export function geometryFromMask(M, settings, onProgress = () => {}) {
   const light = makeLight(s);
   onProgress('heights');
   let capped = 0;
+  const jump = Math.max(1, 4 * M.dpx);
   for (const loop of loops) {
-    const { h, t } = boundaryHeights(M, light, loop.xs, loop.ys, darkNormals(M, loop.xs, loop.ys));
-    loop.rawH = h;
-    loop.t = t;
-    const sm = smoothHeights(h, loop.step, s.smoothMm);
+    const r = refineSteps(M, light, loop, darkNormals(M, loop.xs, loop.ys), jump);
+    Object.assign(loop, { xs: r.xs, ys: r.ys, border: r.border, breaks: r.breaks });
+    loop.rawH = r.h;
+    loop.t = r.t;
+    const sm = smoothHeights(r.h, loop.step, s.smoothMm, r.breaks);
     for (let i = 0; i < sm.length; i++) if (sm[i] > s.maxH) { sm[i] = s.maxH; capped++; }
     loop.h = sm;
   }
