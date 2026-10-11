@@ -3,7 +3,8 @@
 // edge they follow.
 
 import { check, section, num, maskOf, plain } from './runner.js';
-import { geometryFromMask, buildKit } from '../src/pipeline.js';
+import { geometryFromMask, buildKit, runPipeline } from '../src/pipeline.js';
+import { generateSample } from '../src/app/samples.js';
 import { sampleField } from '../src/core/shadowHeight.js';
 import { vertexTurns } from '../src/core/corners.js';
 import { simplifyOpen, innerWalls } from '../src/core/innerWalls.js';
@@ -57,6 +58,17 @@ export function run() {
   check('an inner wall longer than the stock is split, each piece but the last joining the next',
     pieces.length > 3 && pieces.every((r) => r.L <= 10 + 1e-9) && pieces.some((r) => r.joinsNext) && !pieces[pieces.length - 1].joinsNext,
     `${pieces.length} pieces: ${pieces.map((r) => num(r.L, 1)).join(', ')} mm`);
+
+  // the reported case: the star lit from the top at maxH 20, with a 1.75 mm
+  // step overlap. The overlap raises a few samples to maxH whose own shadows
+  // end early, so their tips fall in white; that used to drop the whole wall.
+  const rep = { widthMm: 200, maxDim: 200, threshold: 0.35, despeckleMm2: 3, blurPx: 2, lightType: 'dir', lightAz: 0, lightElev: 35,
+    minH: 0.5, maxH: 20, smoothMm: 0, stepOverlapMm: 1.75, minRunMm: 4, bridgeGapMm: 6.5, maxStripMm: 5000, frameWalls: true, innerSimplifyMm: 2 };
+  const repOff = runPipeline(generateSample('star'), { ...rep, innerWalls: false });
+  const repOn = runPipeline(generateSample('star'), { ...rep, innerWalls: true });
+  check('star lit from the top, maxH 20: inner walls are made even where part of the tip line is white',
+    repOn.runs.some((r) => r.inner) && repOn.score.iou > 0.9 && repOn.score.iou > repOff.score.iou + 0.2,
+    `${repOn.runs.filter((r) => r.inner).length} inner wall(s); IoU ${num(repOff.score.iou)} -> ${num(repOn.score.iou)}`);
 
   const P = simplifyOpen([0, 1, 2, 3, 4], [0, 0.1, 0, -0.1, 0], 0.5);
   check('open simplification keeps both ends', P.xs.length === 2 && P.xs[0] === 0 && P.xs[1] === 4);
