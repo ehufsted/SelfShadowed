@@ -106,6 +106,8 @@
   .seg button { border: 0; border-radius: 0; padding: 4px 10px; }
   .seg button[aria-pressed=true] { background: var(--accent); color: #10131a; font-weight: 600; }
   .viewhint { color: var(--dim); opacity: .75; font-size: 12px; }
+  .viewbar label.check { margin: 0 4px; }
+  .viewbar label.check[hidden] { display: none; }
 
   .stage {
     flex: 1 1 auto; min-height: 0; position: relative; overflow: auto;
@@ -274,6 +276,7 @@
     </div>
     <select id="planColor" title="Color the walls by"><option value="height">Color: height</option><option value="turn">Color: tab-ability</option></select>
     <select id="sheetPick" hidden></select>
+    <label class="check" id="rulersBox"><input type="checkbox" id="rulers"> Rulers</label>
     <span class="viewhint" id="viewHint"></span>
     <span class="spacer"></span>
   </div>

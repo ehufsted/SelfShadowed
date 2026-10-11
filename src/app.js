@@ -41,6 +41,7 @@ const state = {
   jobId: 0,
   pending: false,
   xf: null,           // the current view's transform, for hit tests
+  rulers: loadUi().rulers === true,
   missSel: null,      // index of the selected miss group
 };
 
@@ -55,6 +56,14 @@ function loadSettings() {
   s.tabEdits = {};       // edits belong to one image; never restored
   return s;
 }
+/** View preferences (not settings: they change no result). */
+function loadUi() {
+  try { return JSON.parse(localStorage.getItem(STORE + '.ui') || '{}'); } catch { return {}; }
+}
+function saveUi() {
+  try { localStorage.setItem(STORE + '.ui', JSON.stringify({ rulers: state.rulers })); } catch { /* fine */ }
+}
+
 function saveSettings() {
   try {
     const { tabEdits, ...rest } = state.settings;
@@ -337,6 +346,7 @@ const HINTS = {
 function paint() {
   $('planColor').hidden = state.view !== 'plan';
   $('sheetPick').hidden = state.view !== 'sheets';
+  $('rulersBox').hidden = state.view === '3d' || state.view === 'strips';
   $('viewHint').textContent = HINTS[state.view];
   const res = state.result;
   const sw = stage.clientWidth, sh = stage.clientHeight;
@@ -352,10 +362,73 @@ function paint() {
 
 /** Plan-to-screen transform that fits the plan into the stage. */
 function planFit(res, sw, sh) {
-  const pad = 24, { W, H } = res.plan;
+  const pad = state.rulers ? RULER + 10 : 24, { W, H } = res.plan;
   const k = Math.max(0.5, Math.min((sw - 28 - 2 * pad) / W, (sh - 28 - 2 * pad) / H));
   return { k, ox: pad, oy: pad, cw: W * k + 2 * pad, ch: H * k + 2 * pad };
 }
+
+// ------------------------------------------------------------------ rulers
+// (HalftoneCuttable's, drawn in the canvas's own margin rather than in
+// canvases of their own: every view here has its own scale and padding, and
+// this way 0 sits exactly on the plan's -- or the sheet's -- origin, in the
+// same mm the light's position and the plan's coordinates are given in.)
+const RULER = 20;
+
+/** The mm spacing between labeled major ticks: labels at least ~45 css px apart. */
+function rulerStep(pxPerMm) {
+  const steps = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000];
+  for (const s of steps) if (s * pxPerMm >= 45) return s;
+  return steps[steps.length - 1];
+}
+
+/** Top and left rulers for content whose mm origin is at (ox, oy), k px per mm, Wmm x Hmm. */
+function drawRulers(ctx, ox, oy, k, Wmm, Hmm) {
+  if (!state.rulers) return;
+  const major = rulerStep(k), minor = major / 5, gap = 4;
+  ctx.save();
+  ctx.fillStyle = '#20232b';
+  ctx.fillRect(ox, oy - gap - RULER, Wmm * k, RULER);
+  ctx.fillRect(ox - gap - RULER, oy, RULER, Hmm * k);
+  ctx.strokeStyle = '#8a92a6';
+  ctx.fillStyle = '#c6cad6';
+  ctx.font = '10px sans-serif';
+  ctx.lineWidth = 1;
+  for (const vertical of [false, true]) {
+    const len = vertical ? Hmm : Wmm;
+    ctx.save();
+    ctx.beginPath();   // a label at the far end must not spill past its band
+    if (vertical) ctx.rect(ox - gap - RULER, oy, RULER, Hmm * k); else ctx.rect(ox, oy - gap - RULER, Wmm * k, RULER);
+    ctx.clip();
+    for (let i = 0; i * minor <= len + 1e-9; i++) {
+      const mm = i * minor, isMajor = i % 5 === 0;
+      const pos = Math.round((vertical ? oy : ox) + mm * k) + 0.5;
+      const tick = isMajor ? RULER : RULER * 0.4;
+      ctx.beginPath();
+      if (vertical) { ctx.moveTo(ox - gap - tick, pos); ctx.lineTo(ox - gap, pos); }
+      else { ctx.moveTo(pos, oy - gap - tick); ctx.lineTo(pos, oy - gap); }
+      ctx.stroke();
+      if (isMajor && mm > 0) {
+        const label = String(Math.round(mm));
+        if (vertical) {
+          ctx.save();
+          ctx.translate(ox - gap - 6, pos + 2);
+          ctx.rotate(-Math.PI / 2);
+          ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+          ctx.fillText(label, 0, 0);
+          ctx.restore();
+        } else {
+          ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+          ctx.fillText(label, pos + 2, oy - gap - RULER + 1);
+        }
+      }
+    }
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+$('rulers').checked = state.rulers;
+$('rulers').addEventListener('change', () => { state.rulers = $('rulers').checked; saveUi(); paint(); });
 
 function heightColor(t) {   // 0..1 -> a blue-to-yellow ramp
   const stops = [[49, 54, 149], [69, 117, 180], [116, 173, 209], [254, 224, 144], [244, 109, 67], [165, 0, 38]];
@@ -460,6 +533,7 @@ function paintPlan(res, sw, sh, check) {
   if (check) drawMissMarkers(ctx, res, X, Y);
   else drawClashes(ctx, res, X, Y);
   drawLight(ctx, res, f, X, Y);
+  drawRulers(ctx, f.ox, f.oy, f.k, res.plan.W, res.plan.H);
 }
 
 /** A red X wherever two walls would collide. */
@@ -498,6 +572,7 @@ function paintImage(res, sw, sh) {
     }
     ctx.stroke();
   }
+  drawRulers(ctx, f.ox, f.oy, f.k, res.plan.W, res.plan.H);
 }
 
 /** Rings at the walls the misses trace back to; the selected one large. */
@@ -598,7 +673,7 @@ function paintStrips(res, sw) {
 
 function paintSheet(res, sw, sh) {
   const sheet = res.sheets[state.sheet] || res.sheets[0];
-  const pad = 16;
+  const pad = state.rulers ? RULER + 10 : 16;
   const k = Math.max(0.3, Math.min((sw - 28 - 2 * pad) / sheet.W, (sh - 28 - 2 * pad) / sheet.H));
   const cw = sheet.W * k + 2 * pad, ch = sheet.H * k + 2 * pad;
   const ctx = sizeCanvas(cw, ch);
@@ -618,6 +693,7 @@ function paintSheet(res, sw, sh) {
   ctx.strokeStyle = OUTLINE_STROKE; for (const P of sheet.outlines) path(P, true);
   ctx.strokeStyle = INNER_STROKE; for (const P of sheet.inner) path(P, true);
   ctx.strokeStyle = ENGRAVE_STROKE.replace('e0', 'a0'); for (const P of sheet.engrave) path(P, false);
+  drawRulers(ctx, pad, pad, k, sheet.W, sheet.H);
 }
 
 // ------------------------------------------------------------- interaction

@@ -85,6 +85,13 @@ where the guide says.
   - A red band below the floor line marks where no tab can go.
 - **Sheets:** the ground sheet and the stock sheets, with the strips packed onto them.
 
+**Rulers** (a checkbox in the view bar) mark millimetres along the top and left edges of the
+Image, Plan, Shadow check and Sheets views:
+
+- in the plan views, from the image's top-left corner, the same coordinates the light's
+  position uses;
+- in the Sheets view, from the sheet's own corner, as the laser sees it.
+
 Samples: a star, blobs, rings, text, and a rhino photo.
 
 ## Tabs
