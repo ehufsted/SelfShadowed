@@ -47,11 +47,28 @@ where the guide says.
   - The footer's IoU scores the match (1 = perfect).
   - The check is exact for the floor: a floor point is dark when anything blocks its view
     of the light, so the floor shadow is the union of every wall's own shadow.
+- **Shadow misses** (side panel): every missed black pixel is traced back toward the light,
+  to the spot where a wall would have to stand to shade it. The pixel is then colored by why
+  it is missed, and the misses are listed in groups. Click a group to ring it on the Shadow
+  check view. Each cause comes with a suggested fix:
+
+  | Cause | Fix |
+  |---|---|
+  | Hairline between walls | Raise *Step overlap* |
+  | Wall too low | Lower *Height smoothing* |
+  | Capped at max height | Raise *Max height* |
+  | Below min height | Lower *Min height* |
+  | Wall left out | Lower *Min strip length*, or raise *Bridge gaps* |
+  | Black at the image edge | Turn on *Frame walls* |
+  | Edge sliver | None: raster noise |
+
 - **3D:** the walls on the ground with their shadows. Drag to orbit, wheel to zoom.
 - **Strips:** every strip flat, as it will be cut.
   - It shows the strip's tabs, its bend notches and its engraving.
   - A red band below the floor line marks where no tab can go.
 - **Sheets:** the ground sheet and the stock sheets, with the strips packed onto them.
+
+Samples: a star, blobs, rings, text, and the stormtrooper from the MATLAB prototype.
 
 ## Tabs
 
@@ -80,6 +97,7 @@ strip's tabs* and *Reset all tabs* restore the automatic layout.
 | Min height | Walls lower than this are left out. Their shadow is lost, and the shadow check shows where. |
 | Max height | Taller walls are capped, so their shadows fall short. |
 | Min strip length | Shorter walls are left out. The default fits one tab. |
+| Step overlap | At the ray that grazes a white hole, the shadow a wall needs jumps from short to long, and the wall gets a vertical step there. The taller side carries on this far past the step, to close the hairline left between its shadow and the next wall's. |
 | Bridge gaps under | A dip in a wall shorter than this is filled at the min height, so the wall is not cut in two. |
 | Max strip length | Longer walls are split. Both ends of a split get the same join number (J1, J2, ...), and so do the two ends of a wall that closes on itself. |
 | Frame walls | Walls along the image's edge, where the black touches it. Without them, black touching the edge can only be shaded from inside. |

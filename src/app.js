@@ -9,6 +9,14 @@ import { guideHTML } from './core/guide.js';
 import { pointAt, chordTangent, project } from './core/geometry.js';
 import { generateSample } from './app/samples.js';
 import { draw3D, defaultCamera } from './app/preview3d.js';
+import { KINDS, KIND_CODES, describeGroup } from './core/diagnose.js';
+
+/** Shadow-check colors for each kind of miss (see core/diagnose.js). */
+const MISS_COLORS = {
+  hairline: [200, 60, 210], short: [240, 130, 40], capped: [235, 180, 40], low: [224, 80, 90],
+  dropped: [170, 20, 50], edge: [120, 70, 200], sliver: [245, 175, 175],
+};
+const rgb = (c) => `rgb(${c.join(',')})`;
 
 const $ = (id) => document.getElementById(id);
 const STORE = 'selfshadowed.settings.v1';
@@ -31,6 +39,7 @@ const state = {
   jobId: 0,
   pending: false,
   xf: null,           // the current view's transform, for hit tests
+  missSel: null,      // index of the selected miss group
 };
 
 function loadSettings() {
@@ -77,6 +86,7 @@ function onWorkerMessage(ev) {
   if (msg.type === 'done') {
     state.result = msg;
     if (state.sel && !findTab(state.sel.id, state.sel.idx)) state.sel = null;
+    state.missSel = null;
     setStatus('ready');
     updateStats();
     buildSheetPick();
@@ -191,6 +201,13 @@ drop.addEventListener('drop', (e) => {
 for (const b of document.querySelectorAll('[data-sample]')) {
   b.addEventListener('click', () => {
     const k = b.dataset.sample;
+    if (k === 'trooper') {
+      // the MATLAB prototype's test image
+      fetch('assets/stormtrooper.jpg').then((r) => r.blob())
+        .then((blob) => loadFile(new File([blob], 'stormtrooper.jpg')))
+        .catch((err) => setStatus(`could not load the sample: ${err.message}`, 'bad'));
+      return;
+    }
     setImage(k === 'text' ? textSample() : generateSample(k), k);
   });
 }
@@ -260,7 +277,7 @@ function sizeCanvas(w, h) {
 
 const HINTS = {
   plan: 'Drag a tab along its wall · double-click a wall to add one · right-click a tab to remove it · shift-click to move the light',
-  shadow: 'Gray: shaded as wanted · red: black the walls miss · blue: shade where the image is white',
+  shadow: 'Gray: shaded as wanted · blue: shade where the image is white · other colors: missed black, by cause (see Shadow misses)',
   '3d': 'Drag to orbit · wheel to zoom',
   strips: 'Each strip flat, as cut (engraved face up). Red under the floor line: too curved for a tab. Drag, double-click and right-click tabs as in the plan.',
   sheets: 'Green: engrave · blue: slots · red: outlines',
@@ -318,7 +335,8 @@ function paintPlan(res, sw, sh, check) {
   const img = check
     ? rasterImage(res, (i) => {
       const t = res.dark[i], s = res.shadow[i];
-      return t && s ? [70, 70, 76] : t ? [224, 80, 90] : s ? [80, 130, 235] : [255, 255, 255];
+      if (t && !s) return MISS_COLORS[KIND_CODES[res.diag.kinds[i]]] || [224, 80, 90];
+      return t && s ? [70, 70, 76] : s ? [80, 130, 235] : [255, 255, 255];
     })
     : rasterImage(res, (i) => (res.dark[i] ? [200, 200, 205] : [255, 255, 255]));
   ctx.imageSmoothingEnabled = false;
@@ -378,7 +396,21 @@ function paintPlan(res, sw, sh, check) {
     ctx.strokeText(String(r.id), X(x0) + 4, Y(y0) - 4);
     ctx.fillText(String(r.id), X(x0) + 4, Y(y0) - 4);
   }
+  if (check) drawMissMarkers(ctx, res, X, Y);
   drawLight(ctx, res, f, X, Y);
+}
+
+/** Rings at the walls the misses trace back to; the selected one large. */
+function drawMissMarkers(ctx, res, X, Y) {
+  res.diag.groups.forEach((g, i) => {
+    const sel = i === state.missSel;
+    if (!sel && g.count < 3) return;
+    ctx.strokeStyle = rgb(MISS_COLORS[g.kind]);
+    ctx.lineWidth = sel ? 3 : 1.5;
+    ctx.beginPath();
+    ctx.arc(X(g.x), Y(g.y), sel ? 14 : 4 + Math.min(8, Math.sqrt(g.count)), 0, 2 * Math.PI);
+    ctx.stroke();
+  });
 }
 
 function drawLight(ctx, res, f, X, Y) {
@@ -634,8 +666,29 @@ function updateStats() {
   $('sTabs').className = st.badTabs ? 'warn' : '';
   $('sSheets').textContent = String(st.sheets);
   $('warnings').innerHTML = res.warnings.map((w) => `<li>${w.replace(/</g, '&lt;')}</li>`).join('');
+  buildMissList();
   for (const id of ['exportSVG', 'exportDXF', 'guide']) $(id).disabled = !res.runs.length;
 }
+
+function buildMissList() {
+  const d = state.result.diag;
+  const parts = Object.entries(d.counts).filter(([, n]) => n).map(([k, n]) => `${n} ${KINDS[k].label}`);
+  $('missCounts').textContent = parts.length ? `Missed px: ${parts.join(', ')}.` : 'Every black pixel is shaded.';
+  const ul = $('misses');
+  ul.innerHTML = d.groups.slice(0, 20).map((g, i) =>
+    `<li data-i="${i}"${i === state.missSel ? ' class="on"' : ''}><span class="sw" style="background:${rgb(MISS_COLORS[g.kind])}"></span><span>${describeGroup(g, state.settings).replace(/</g, '&lt;')}</span></li>`).join('');
+}
+$('misses').addEventListener('click', (e) => {
+  const li = e.target.closest('li[data-i]');
+  if (!li) return;
+  const i = parseInt(li.dataset.i, 10);
+  state.missSel = state.missSel === i ? null : i;
+  const g = state.result.diag.groups[i];
+  if (g && g.strip != null) { state.selStrip = g.strip; $('resetStripTabs').disabled = false; }
+  if (state.view !== 'shadow') document.querySelector('[data-view=shadow]').click();
+  buildMissList();
+  paint();
+});
 
 // ------------------------------------------------------------------ export
 const fileName = (sheet, ext) => `${state.imageName}-${sheet.name}.${ext}`;

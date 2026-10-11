@@ -76,6 +76,11 @@
 
   #warnings { margin: 0; padding-left: 18px; color: var(--warn); font-size: 12px; }
   #warnings:empty::before { content: 'None.'; color: var(--dim); margin-left: -18px; }
+  #misses { margin: 0; padding-left: 0; list-style: none; font-size: 12px; }
+  #misses li { padding: 3px 6px; border-radius: 4px; cursor: pointer; display: flex; gap: 6px; align-items: baseline; }
+  #misses li:hover { background: #ffffff14; } #misses li.on { background: #ababff33; }
+  #misses .sw { flex: 0 0 10px; height: 10px; border-radius: 2px; }
+  #misses:empty::before { content: 'None.'; color: var(--dim); }
 
   section.preview { flex: 1 1 auto; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
   .viewbar {
@@ -120,7 +125,7 @@
       <div id="drop">Drop an image, or click to choose<input id="file" type="file" accept="image/*" hidden></div>
       <div class="samples">
         <button data-sample="star">Star</button><button data-sample="blobs">Blobs</button>
-        <button data-sample="rings">Rings</button><button data-sample="text">Text</button>
+        <button data-sample="rings">Rings</button><button data-sample="text">Text</button><button data-sample="trooper">Trooper</button>
       </div>
       <div class="row"><label for="widthMm">Plan width</label><input id="widthMm" type="number" step="5" min="20"><span class="unit">mm</span></div>
       <div class="row"><label for="maxDim">Resolution</label><input id="maxDim" type="number" step="50" min="100" max="1200"><span class="unit">px</span></div>
@@ -151,6 +156,7 @@
       <div class="row"><label for="minH">Min height</label><input id="minH" type="number" step="0.5" min="0.5"><span class="unit">mm</span></div>
       <div class="row"><label for="maxH">Max height</label><input id="maxH" type="number" step="5" min="1"><span class="unit">mm</span></div>
       <div class="row"><label for="smoothMm">Height smoothing</label><input id="smoothMm" type="number" step="0.5" min="0"><span class="unit">mm</span></div>
+      <div class="row"><label for="stepOverlapMm">Step overlap</label><input id="stepOverlapMm" type="number" step="0.25" min="0"><span class="unit">mm</span></div>
       <div class="row"><label for="minRunMm">Min strip length</label><input id="minRunMm" type="number" step="1" min="1"><span class="unit">mm</span></div>
       <div class="row"><label for="bridgeGapMm">Bridge gaps under</label><input id="bridgeGapMm" type="number" step="0.5" min="0"><span class="unit">mm</span></div>
       <div class="row"><label for="maxStripMm">Max strip length</label><input id="maxStripMm" type="number" step="10" min="20"><span class="unit">mm</span></div>
@@ -209,6 +215,15 @@
         <button id="guide" disabled>Assembly guide</button>
       </div>
       <p class="hint">Paths are already offset for the kerf. Cut green (engrave), then blue (slots), then red (outlines).</p>
+    </div>
+  </details>
+
+  <details open id="missBox">
+    <summary>Shadow misses</summary>
+    <div class="body">
+      <p class="hint" id="missCounts"></p>
+      <ul id="misses"></ul>
+      <p class="hint">Click one to mark it on the Shadow check view.</p>
     </div>
   </details>
 

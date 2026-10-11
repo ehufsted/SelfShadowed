@@ -27,6 +27,7 @@ export const DEFAULTS = {
   minH: 2,             // lower walls are left out
   maxH: 80,            // taller walls are capped (their shadows fall short)
   smoothMm: 1,         // height smoothing along the boundary, sigma
+  stepOverlapMm: 0.5,  // at a height step, the taller side carries on this far (see refineSteps)
   minRunMm: 8,         // shorter walls are left out (8 fits one tab)
   bridgeGapMm: 2,      // gaps in a wall shorter than this are filled at minH
   frameWalls: false,   // walls along the image edge, where black touches it

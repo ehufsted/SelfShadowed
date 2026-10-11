@@ -67,6 +67,13 @@ export function run() {
   check('rings lit from above: height steps found where rays graze the white holes; IoU > 0.985, at most 10 px missed more than 1 mm from an edge',
     steps >= 4 && deep <= 10 && kr2.score.iou > 0.985, `${steps} steps, ${deep} deep misses, farthest miss ${num(worst, 2)} mm from an edge, IoU ${num(kr2.score.iou)}`);
 
+  // step overlap: carrying the long side of each step past the grazing ray
+  // closes the hairlines between two walls' shadows
+  const noOv = buildKit(computeGeometry(generateSample('rings'), { ...ringsS, stepOverlapMm: 0 }), { ...ringsS, stepOverlapMm: 0 });
+  check('step overlap 0.5 mm closes hairlines: fewer misses than with none, and under 1% extra shade',
+    kr2.diag.counts.hairline < noOv.diag.counts.hairline && kr2.score.missed < noOv.score.missed && kr2.score.extra < 0.01,
+    `hairline px ${noOv.diag.counts.hairline} -> ${kr2.diag.counts.hairline}, missed ${num(noOv.score.missed, 4)} -> ${num(kr2.score.missed, 4)}, extra ${num(kr2.score.extra, 4)}`);
+
   const s = withDefaults({});
   const out = runPipeline(generateSample('star'), {});
   const allTabs = out.runs.flatMap((r) => r.tabs);

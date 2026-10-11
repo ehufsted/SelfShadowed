@@ -11,6 +11,7 @@ import * as ground from './core.ground.js';
 import * as packing from './core.packing.js';
 import * as exportMod from './core.export.js';
 import * as shadowRender from './core.shadowRender.js';
+import * as diagnose from './core.diagnose.js';
 import * as pipeline from './pipeline.js';
 
 export const SECTIONS = [
@@ -23,6 +24,7 @@ export const SECTIONS = [
   ['core.packing', packing],
   ['core.export', exportMod],
   ['core.shadowRender', shadowRender],
+  ['core.diagnose', diagnose],
   ['pipeline', pipeline],
 ];
 

@@ -19,12 +19,13 @@ import { buildStrip } from './core/strip.js';
 import { buildGround } from './core/groundSheet.js';
 import { packShelves } from './core/packing.js';
 import { renderShadow, compareShadow } from './core/shadowRender.js';
+import { diagnoseMisses } from './core/diagnose.js';
 
 /** The settings computeGeometry depends on; anything else only needs buildKit. */
 export const GEOMETRY_KEYS = [
   'widthMm', 'maxDim', 'threshold', 'invert', 'despeckleMm2', 'blurPx',
   'lightType', 'lightX', 'lightY', 'lightZ', 'lightAz', 'lightElev',
-  'maxH', 'smoothMm',
+  'maxH', 'smoothMm', 'stepOverlapMm',
 ];
 export const geometryKey = (s) => JSON.stringify(GEOMETRY_KEYS.map((k) => s[k]));
 
@@ -50,7 +51,7 @@ export function geometryFromMask(M, settings, onProgress = () => {}) {
   let capped = 0;
   const jump = Math.max(1, 4 * M.dpx);
   for (const loop of loops) {
-    const r = refineSteps(M, light, loop, darkNormals(M, loop.xs, loop.ys), jump);
+    const r = refineSteps(M, light, loop, darkNormals(M, loop.xs, loop.ys), jump, s.stepOverlapMm);
     Object.assign(loop, { xs: r.xs, ys: r.ys, border: r.border, breaks: r.breaks });
     loop.rawH = r.h;
     loop.t = r.t;
@@ -122,6 +123,8 @@ export function buildKit(geom, settings, onProgress = () => {}) {
   onProgress('shadow check');
   const shadow = renderShadow(runs, light, M);
   const score = compareShadow(shadow, M.dark);
+  const diag = diagnoseMisses(M, light, loops, runs, shadow, s);
+  diag.groups = diag.groups.slice(0, 60);
 
   let total = 0, maxWall = 0, nTabs = 0, bad = 0;
   for (const r of runs) {
@@ -134,7 +137,7 @@ export function buildKit(geom, settings, onProgress = () => {}) {
     plan: { w: M.w, h: M.h, dpx: M.dpx, W: M.W, H: M.H },
     dark: M.dark,
     loops: loops.map((l) => ({ xs: l.xs, ys: l.ys, h: l.h, border: l.border })),
-    light, runs, flats, sheets, shadow, score, warnings,
+    light, runs, flats, sheets, shadow, score, diag, warnings,
     stats: {
       strips: runs.length, lengthMm: total, maxWallMm: maxWall, tabs: nTabs, badTabs: bad,
       sheets: sheets.length, corners: runs.reduce((a, r) => a + r.corners.length, 0),

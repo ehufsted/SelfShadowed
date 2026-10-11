@@ -139,10 +139,19 @@ export function boundaryHeights(M, light, xs, ys, darkNormals = null) {
  * there, a hair apart, one with each shadow: the wall has a vertical step at
  * exactly the grazing ray.
  *
+ * OVERLAP. The step sits on the exact grazing ray, measured on the field; the
+ * wall beyond the grazed hole ends at a traced point a fraction of a pixel off
+ * that field's edge. Between those two rays is a hairline strip neither wall
+ * shades, which runs as far as the long shadow does (dotted lines of missed
+ * black). So the long side is carried `overlapMm` past the step, over the
+ * short side, casting its long shadow a little across the hole's tip. Only
+ * where both sides cast a shadow: a step down to zero is where a wall really
+ * ends, and carrying that on would throw its shadow across white.
+ *
  * @returns the loop with points inserted: {xs, ys, h, t, border, normals, breaks}
  *          breaks[i] = 1 when there is a step between point i and point i+1
  */
-export function refineSteps(M, light, loop, normals, jump) {
+export function refineSteps(M, light, loop, normals, jump, overlapMm = 0) {
   const { xs, ys } = loop, n = xs.length;
   const { h, t } = boundaryHeights(M, light, xs, ys, normals);
   const O = { xs: [], ys: [], h: [], t: [], border: [], normals: [], breaks: [] };
@@ -173,10 +182,38 @@ export function refineSteps(M, light, loop, normals, jump) {
       O.breaks.push(f === a ? 1 : 0);
     }
   }
-  return {
+  const R = {
     xs: Float64Array.from(O.xs), ys: Float64Array.from(O.ys), h: Float64Array.from(O.h), t: Float64Array.from(O.t),
     border: Uint8Array.from(O.border), normals: O.normals, breaks: Uint8Array.from(O.breaks),
   };
+  if (overlapMm > 0) overlapSteps(R, light, overlapMm);
+  return R;
+}
+
+/** Carry the long side of each step overlapMm over the short side (see refineSteps). In place. */
+function overlapSteps(R, light, overlapMm) {
+  const n = R.xs.length, at = (q) => (((q % n) + n) % n);
+  const steps = [];
+  for (let k = 0; k < n; k++) if (R.breaks[k]) steps.push(k);
+  for (const k of steps) {
+    const k1 = at(k + 1);
+    if (!(Math.min(R.t[k], R.t[k1]) > 0)) continue;
+    const long = R.t[k] > R.t[k1] ? k : k1, dir = long === k ? 1 : -1;
+    const tl = R.t[long];
+    let dist = 0, prev = long, last = long;
+    for (let q = at(long + dir); q !== long; q = at(q + dir)) {
+      dist += Math.hypot(R.xs[q] - R.xs[prev], R.ys[q] - R.ys[prev]);
+      if (dist > overlapMm + 1e-9 || !(R.t[q] > 0) || R.t[q] >= tl) break;
+      const d = shadowDir(light, R.xs[q], R.ys[q]);
+      R.t[q] = tl;
+      R.h[q] = d ? heightFor(light, d.r, tl) : 0;
+      prev = q; last = q;
+    }
+    if (last !== long) {
+      R.breaks[k] = 0;
+      R.breaks[dir > 0 ? last : at(last - 1)] = 1;
+    }
+  }
 }
 
 /**

@@ -93,6 +93,30 @@ cross the traced wall line just past where the wall ends. Snapping the line onto
 - Snapped points used only to compute heights: the wall stands on one line while its
   height is measured from another, which adds slivers everywhere. IoU went down overall.
 
+### Step overlap
+
+At a step, the long side is placed on the exact grazing ray, measured on the field. The wall
+beyond the grazed hole ends at a traced point a fraction of a pixel off that edge. Between
+those two rays is a hairline strip that neither wall shades. With a directional light the
+strip has constant width and runs as far as the long shadow, so it shows up as dotted lines.
+
+`stepOverlapMm` (default 0.5) carries the long side past the step, over the short side. It
+applies only where both sides cast a shadow. A step down to zero is where a wall really
+ends, and extending that wall would throw its shadow across white.
+
+Measured on the stormtrooper and rings fixtures, 0.5 mm roughly halves the missed black for
+a similar amount of extra shade. At 1 mm and above, the extra shade outgrows the gain.
+Extending wall ends instead was also tried: it changed nothing on the stormtrooper, because
+the hairline is not on the side the wall end extends toward.
+
+### Diagnosing misses
+
+`core/diagnose.js` walks from each missed pixel back toward the light. It finds the point E
+where the ray last enters the black, which is where a wall would have to stand to shade the
+pixel. It then names the cause by what stands at E: nothing (and why not), a wall too low,
+or a wall tall enough, which leaves a hairline between two walls. The pipeline returns these
+causes per pixel and in groups, and the app colors and lists them.
+
 ### Which face is which
 
 Walls run with white (the lit side) on their left. The flat strip is drawn with u
