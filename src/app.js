@@ -406,7 +406,21 @@ function paintPlan(res, sw, sh, check) {
     ctx.fillText(String(r.id), X(x0) + 4, Y(y0) - 4);
   }
   if (check) drawMissMarkers(ctx, res, X, Y);
+  else drawClashes(ctx, res, X, Y);
   drawLight(ctx, res, f, X, Y);
+}
+
+/** A red X wherever two walls would collide. */
+function drawClashes(ctx, res, X, Y) {
+  ctx.strokeStyle = '#e0303a';
+  ctx.lineWidth = 2.5;
+  for (const c of res.clashes) {
+    const x = X(c.x), y = Y(c.y);
+    ctx.beginPath();
+    ctx.moveTo(x - 6, y - 6); ctx.lineTo(x + 6, y + 6);
+    ctx.moveTo(x + 6, y - 6); ctx.lineTo(x - 6, y + 6);
+    ctx.stroke();
+  }
 }
 
 /** Rings at the walls the misses trace back to; the selected one large. */
@@ -680,10 +694,18 @@ function updateStats() {
   for (const id of ['exportSVG', 'exportDXF', 'guide']) $(id).disabled = !res.runs.length;
 }
 
+$('frameOn').addEventListener('click', () => {
+  state.settings.frameWalls = true;
+  writeControls(); saveSettings(); scheduleRun(0);
+});
+
 function buildMissList() {
   const d = state.result.diag;
   const parts = Object.entries(d.counts).filter(([, n]) => n).map(([k, n]) => `${n} ${KINDS[k].label}`);
   $('missCounts').textContent = parts.length ? `Missed px: ${parts.join(', ')}.` : 'Every black pixel is shaded.';
+  // black at the image edge is the commonest big miss, and frame walls are one click away
+  const real = Object.entries(d.counts).reduce((a, [k, n]) => a + (k === 'sliver' ? 0 : n), 0);
+  $('frameHint').hidden = state.settings.frameWalls || !(d.counts.edge > 0.3 * real && d.counts.edge > 20);
   const ul = $('misses');
   ul.innerHTML = d.groups.slice(0, 20).map((g, i) =>
     `<li data-i="${i}"${i === state.missSel ? ' class="on"' : ''}><span class="sw" style="background:${rgb(MISS_COLORS[g.kind])}"></span><span>${describeGroup(g, state.settings).replace(/</g, '&lt;')}</span></li>`).join('');
@@ -702,10 +724,23 @@ $('misses').addEventListener('click', (e) => {
 
 // ------------------------------------------------------------------ export
 const fileName = (sheet, ext) => `${state.imageName}-${sheet.name}.${ext}`;
+
+/** Cutting metal is the expensive step: say what is wrong first, and let the user back out. */
+function okToCut() {
+  const res = state.result, bad = res.stats.badTabs, cl = res.clashes.length;
+  if (!bad && !cl) return true;
+  const what = [
+    bad && `${bad} tab${bad > 1 ? 's are' : ' is'} on a bad spot (red in the Plan and Strips views)`,
+    cl && `walls collide in ${cl} place${cl > 1 ? 's' : ''} (red X in the Plan view)`,
+  ].filter(Boolean).join(', and ');
+  return window.confirm(`Before cutting: ${what}. Export anyway?`);
+}
 $('exportSVG').addEventListener('click', () => {
+  if (!okToCut()) return;
   state.result.sheets.forEach((sh, i) => setTimeout(() => downloadFile(sheetSVG(sh), fileName(sh, 'svg'), 'image/svg+xml'), i * 250));
 });
 $('exportDXF').addEventListener('click', () => {
+  if (!okToCut()) return;
   state.result.sheets.forEach((sh, i) => setTimeout(() => downloadFile(sheetDXF(sh), fileName(sh, 'dxf'), 'application/dxf'), i * 250));
 });
 $('guide').addEventListener('click', () => {

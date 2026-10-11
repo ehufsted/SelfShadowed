@@ -112,6 +112,16 @@ way the wall runs on the ground sheet.
 
 ## Export
 
+Export first asks for confirmation when anything would be cut wrong:
+
+- a tab on a bad spot (shown red), or
+- walls that collide. Walls collide where two of them come closer than wall thickness plus
+  slot clearance, usually across a white gap thinner than the metal. Each such place is
+  marked with a red X in the Plan view.
+
+When most of the shadow check's miss is black against the image edge, the Shadow misses
+panel offers a one-click *Turn on frame walls*.
+
 - **SVG or DXF:** one file per sheet (the ground sheet and every stock sheet of strips), in
   true millimeters. There are three layers, which should be cut in this order:
   1. engrave (green; DXF layer `ENGRAVE`): part numbers, arrows, bend lines

@@ -80,6 +80,9 @@
   #misses li { padding: 3px 6px; border-radius: 4px; cursor: pointer; display: flex; gap: 6px; align-items: baseline; }
   #misses li:hover { background: #ffffff14; } #misses li.on { background: #ababff33; }
   #misses .sw { flex: 0 0 10px; height: 10px; border-radius: 2px; }
+  #frameHint { margin: 4px 0 8px; color: var(--warn); font-size: 12px; }
+  #frameHint[hidden] { display: none; }
+  #frameHint button { margin-top: 4px; }
   #misses:empty::before { content: 'None.'; color: var(--dim); }
 
   section.preview { flex: 1 1 auto; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
@@ -222,6 +225,8 @@
     <summary>Shadow misses</summary>
     <div class="body">
       <p class="hint" id="missCounts"></p>
+      <p id="frameHint" hidden>Most of the miss is black against the image edge.
+        <button id="frameOn" class="primary">Turn on frame walls</button></p>
       <ul id="misses"></ul>
       <p class="hint">Click one to mark it on the Shadow check view.</p>
     </div>

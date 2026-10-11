@@ -20,6 +20,7 @@ import { buildGround } from './core/groundSheet.js';
 import { packShelves } from './core/packing.js';
 import { renderShadow, compareShadow } from './core/shadowRender.js';
 import { diagnoseMisses } from './core/diagnose.js';
+import { wallClashes } from './core/clearance.js';
 
 /** The settings computeGeometry depends on; anything else only needs buildKit. */
 export const GEOMETRY_KEYS = [
@@ -90,6 +91,13 @@ export function buildKit(geom, settings, onProgress = () => {}) {
   }
   if (editsDropped) warnings.push(`tab edits on ${editsDropped} strip${editsDropped > 1 ? 's' : ''} no longer fit and were reset`);
 
+  const clashes = wallClashes(runs, s);
+  if (clashes.length) {
+    const c = clashes[0];
+    warnings.push(`walls collide in ${clashes.length} place${clashes.length > 1 ? 's' : ''} (closest: strip${c.a === c.b ? ` ${c.a} with itself` : `s ${c.a} and ${c.b}`}, ` +
+      `${c.d.toFixed(2)} mm apart near (${c.x.toFixed(0)}, ${c.y.toFixed(0)}) mm; they need ${(s.wallT + s.slotClear).toFixed(2)})`);
+  }
+
   onProgress('ground');
   const ground = buildGround(M, runs, s);
   warnings.push(...ground.warnings);
@@ -138,7 +146,7 @@ export function buildKit(geom, settings, onProgress = () => {}) {
     plan: { w: M.w, h: M.h, dpx: M.dpx, W: M.W, H: M.H },
     dark: M.dark,
     loops: loops.map((l) => ({ xs: l.xs, ys: l.ys, h: l.h, border: l.border })),
-    light, runs, flats, sheets, shadow, score, diag, warnings,
+    light, runs, flats, sheets, shadow, score, diag, clashes, warnings,
     stats: {
       strips: runs.length, lengthMm: total, maxWallMm: maxWall, tabs: nTabs, badTabs: bad,
       sheets: sheets.length, corners: runs.reduce((a, r) => a + r.corners.length, 0),
