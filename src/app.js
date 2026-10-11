@@ -10,6 +10,7 @@ import { pointAt, chordTangent, project } from './core/geometry.js';
 import { generateSample } from './app/samples.js';
 import { draw3D, defaultCamera } from './app/preview3d.js';
 import { KINDS, KIND_CODES, describeGroup } from './core/diagnose.js';
+import { FILTERS, filterById } from './core/filters.js';
 
 /** Shadow-check colors for each kind of miss (see core/diagnose.js). */
 const MISS_COLORS = {
@@ -50,6 +51,13 @@ function loadSettings() {
   if (saved.innerWalls === false) saved.innerStyle = 'off';
   delete saved.innerWalls;
   const s = { ...DEFAULTS, ...saved };
+  // filters: saved over the defaults, filter by filter, so a newly added one appears
+  const df = DEFAULTS.filters, sf = saved.filters || {};
+  s.filters = {
+    order: [...(sf.order || []).filter((id) => df.order.includes(id)), ...df.order.filter((id) => !(sf.order || []).includes(id))],
+    on: { ...df.on, ...sf.on },
+    params: Object.fromEntries(df.order.map((id) => [id, { ...df.params[id], ...(sf.params && sf.params[id]) }])),
+  };
   s.tabEdits = {};       // edits belong to one image; never restored
   return s;
 }
@@ -140,6 +148,43 @@ function showLightRows() {
   for (const el of document.querySelectorAll('[data-light]')) el.hidden = el.dataset.light !== state.settings.lightType;
   for (const el of document.querySelectorAll('[data-inner]')) el.hidden = el.dataset.inner !== state.settings.innerStyle;
 }
+// ------------------------------------------------------------------ filters
+/** The Filters section: one card per filter, in chain order, built from the registry. */
+function buildFilters() {
+  const F = state.settings.filters;
+  for (const f of FILTERS) if (!F.order.includes(f.id)) F.order.push(f.id);
+  const host = $('filters');
+  host.innerHTML = F.order.map((id, i) => {
+    const f = filterById(id), on = !!F.on[id], p = F.params[id] || {};
+    const rows = f.params.map((q) => `<div class="row"><label for="f-${id}-${q.key}">${q.label}</label>` +
+      `<input id="f-${id}-${q.key}" data-f="${id}" data-k="${q.key}" type="number" min="${q.min}" max="${q.max}" step="${q.step}" value="${p[q.key] ?? q.def}">` +
+      `<span class="unit">${q.unit}</span></div>`).join('');
+    return `<div class="fcard${on ? ' on' : ''}"><div class="fhead">` +
+      `<label class="check"><input type="checkbox" data-on="${id}"${on ? ' checked' : ''}> ${f.label}</label>` +
+      `<button data-up="${i}"${i === 0 ? ' disabled' : ''} title="earlier">↑</button>` +
+      `<button data-down="${i}"${i === F.order.length - 1 ? ' disabled' : ''} title="later">↓</button></div>` +
+      `<div class="fbody"${on ? '' : ' hidden'}><p class="fblurb">${f.blurb}</p>${rows}</div></div>`;
+  }).join('');
+}
+$('filters').addEventListener('change', (e) => {
+  const F = state.settings.filters, t = e.target;
+  if (t.dataset.on) { F.on[t.dataset.on] = t.checked; buildFilters(); }
+  else if (t.dataset.f) {
+    const v = parseFloat(t.value);
+    if (!isFinite(v)) return;
+    F.params[t.dataset.f] = { ...F.params[t.dataset.f], [t.dataset.k]: v };
+  } else return;
+  saveSettings(); scheduleRun();
+});
+$('filters').addEventListener('click', (e) => {
+  const t = e.target.closest('button');
+  if (!t) return;
+  const o = state.settings.filters.order, i = parseInt(t.dataset.up ?? t.dataset.down, 10), j = t.dataset.up != null ? i - 1 : i + 1;
+  if (!(j >= 0 && j < o.length)) return;
+  [o[i], o[j]] = [o[j], o[i]];
+  buildFilters(); saveSettings(); scheduleRun();
+});
+
 function onControl(ev) {
   const el = ev.target, k = el.id;
   if (STR_KEYS.includes(k)) { state.settings[k] = el.value; showLightRows(); }
@@ -153,7 +198,7 @@ function onControl(ev) {
   scheduleRun();
 }
 for (const el of document.querySelectorAll('aside input, aside select')) {
-  if (el.id === 'file') continue;
+  if (el.id === 'file' || el.closest('#filters')) continue;
   el.addEventListener('change', onControl);
 }
 
@@ -288,6 +333,7 @@ function sizeCanvas(w, h) {
 }
 
 const HINTS = {
+  image: 'The gray image after the filters, as the threshold reads it; red: the traced black/white boundary',
   plan: 'Drag a tab along its wall · double-click a wall to add one · right-click a tab to remove it · shift-click to move the light',
   shadow: 'Gray: shaded as wanted · blue: shade where the image is white · other colors: missed black, by cause (see Shadow misses)',
   '3d': 'Drag to orbit · wheel to zoom',
@@ -303,7 +349,8 @@ function paint() {
   const sw = stage.clientWidth, sh = stage.clientHeight;
   canvas.classList.toggle('free', state.view === '3d');
   if (!res) { const ctx = sizeCanvas(Math.max(10, sw - 28), Math.max(10, sh - 28)); ctx.clearRect(0, 0, sw, sh); return; }
-  if (state.view === 'plan') paintPlan(res, sw, sh, false);
+  if (state.view === 'image') paintImage(res, sw, sh);
+  else if (state.view === 'plan') paintPlan(res, sw, sh, false);
   else if (state.view === 'shadow') paintPlan(res, sw, sh, true);
   else if (state.view === '3d') { const ctx = sizeCanvas(sw, sh); draw3D(ctx, res, state.cam, sw, sh); state.xf = null; }
   else if (state.view === 'strips') paintStrips(res, sw);
@@ -431,6 +478,31 @@ function drawClashes(ctx, res, X, Y) {
     ctx.beginPath();
     ctx.moveTo(x - 6, y - 6); ctx.lineTo(x + 6, y + 6);
     ctx.moveTo(x + 6, y - 6); ctx.lineTo(x - 6, y + 6);
+    ctx.stroke();
+  }
+}
+
+/** The filtered gray image, with the traced boundaries over it. */
+function paintImage(res, sw, sh) {
+  const f = planFit(res, sw, sh);
+  const ctx = sizeCanvas(f.cw, f.ch);
+  state.xf = null;
+  const X = (x) => f.ox + x * f.k, Y = (y) => f.oy + y * f.k;
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, f.cw, f.ch);
+  if (res.gray) {
+    const img = res._grayImg || (res._grayImg = rasterImage(res, (i) => { const v = Math.round(255 * res.gray[i]); return [v, v, v]; }));
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(img, X(0), Y(0), res.plan.W * f.k, res.plan.H * f.k);
+  }
+  ctx.strokeStyle = '#e0303a';
+  ctx.lineWidth = 1.25;
+  for (const l of res.loops) {
+    ctx.beginPath();
+    for (let i = 0; i <= l.xs.length; i++) {
+      const j = i % l.xs.length;
+      if (i === 0) ctx.moveTo(X(l.xs[j]), Y(l.ys[j])); else ctx.lineTo(X(l.xs[j]), Y(l.ys[j]));
+    }
     ctx.stroke();
   }
 }
@@ -765,5 +837,6 @@ $('guide').addEventListener('click', () => {
 // -------------------------------------------------------------------- boot
 window.selfShadowed = state;   // for poking at from the console (and the UI drive test)
 writeControls();
+buildFilters();
 setStatus('ready');
 setImage(generateSample('star'), 'star');

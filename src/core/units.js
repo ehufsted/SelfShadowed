@@ -9,6 +9,8 @@
 // A directional light's azimuth is the compass bearing TOWARD the light, on the
 // plan as seen from above: 0 = toward the top of the image, 90 = toward the right.
 
+import { defaultFilters } from './filters.js';
+
 export const DEFAULTS = {
   // ---- image -> plan
   widthMm: 200,        // plan (ground) width; height follows the image's aspect
@@ -17,6 +19,7 @@ export const DEFAULTS = {
   invert: false,
   despeckleMm2: 4,     // black or white islands smaller than this are dropped
   blurPx: 0.8,         // edge smoothing before contours, sigma in working px
+  filters: defaultFilters(),   // blur / CLAHE / Kuwahara chain on the gray image (filters.js)
 
   // ---- light
   lightType: 'point',  // 'point' | 'dir'
@@ -72,6 +75,9 @@ export const DEFAULTS = {
 export function withDefaults(settings = {}) {
   const s = { ...DEFAULTS, ...settings };
   s.tabEdits = settings.tabEdits || {};
+  const df = defaultFilters(), f = settings.filters || {};
+  s.filters = { order: f.order || df.order, on: { ...df.on, ...f.on }, params: { ...df.params } };
+  for (const id of Object.keys(df.params)) s.filters.params[id] = { ...df.params[id], ...(f.params && f.params[id]) };
   // innerWalls: false (as older settings and the tests say it) means off
   if (settings.innerWalls === false) s.innerStyle = 'off';
   if (!['off', 'traced', 'grid'].includes(s.innerStyle)) s.innerStyle = 'traced';

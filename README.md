@@ -25,6 +25,21 @@ then open:
 - <http://localhost:8080/> for the app
 - <http://localhost:8080/verify.html> for the verification harness
 
+## Filters
+
+The **Filters** section works on the grayscale image before the threshold. Tick a filter to
+use it. Filters run top to bottom, and ↑ ↓ change the order. Sizes are in mm on the plan.
+The **Image** view shows the filtered gray image with the traced boundary over it, to tune
+the threshold against.
+
+- **Blur (Gaussian):** softens grain and noise into an even gradient, so the threshold
+  traces smooth boundaries.
+- **Local contrast (CLAHE):** equalizes contrast tile by tile, so an unevenly lit photo splits
+  into black and white by its detail, not by where the light fell. *Contrast limit* keeps a
+  flat tile from being stretched into noise.
+- **Painterly (Kuwahara):** flattens the image into even patches with crisp edges, stretched
+  along the form, which the threshold turns into clean shapes.
+
 ## The light
 
 - **Point** (a lamp): its position in mm from the image's top-left corner, plus its height
@@ -38,6 +53,8 @@ where the guide says.
 
 ## Views
 
+- **Image:** the gray image after the filters, as the threshold reads it, with the traced
+  black/white boundary in red.
 - **Plan:** the image's black in gray, with every wall colored by height. The other coloring
   is tab-ability: green where the wall is straight enough for a tab, red where it is not. It
   also shows the tabs, the bends (circles) and each strip's number at its start.
@@ -177,5 +194,13 @@ reference scripts/     the MATLAB prototype
   from its inner cuts, so perforations can be added as inner cuts on the strip sheets.
 - Correcting heights for walls that shade other walls.
 - Putting the wall thickness on the shadow side rather than centering it.
-- A post or holder for the light.
 - Nesting strips more tightly than shelf packing does.
+- **Join flaps.** Split strips and closed loops butt together at their join numbers today.
+  A short overlap flap on one end, with a matching slot or glue area on the other, would make
+  joins stronger and self-aligning.
+- **Robustness to light placement.** Re-run the shadow check with the light moved by a few mm
+  or degrees, and colour the edges that degrade first. Optionally estimate the penumbra
+  (soft edge) for a given emitter size. Together these show how precisely the light must be
+  placed.
+- **An alignment jig or light holder:** an engraved mark or cut-out that fixes the light's
+  position relative to the ground sheet.

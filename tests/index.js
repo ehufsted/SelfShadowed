@@ -3,6 +3,7 @@
 
 import { reset, say, getTally } from './runner.js';
 import * as mask from './core.mask.js';
+import * as filters from './core.filters.js';
 import * as shadowHeight from './core.shadowHeight.js';
 import * as segments from './core.segments.js';
 import * as tabs from './core.tabs.js';
@@ -19,6 +20,7 @@ import * as pipeline from './pipeline.js';
 
 export const SECTIONS = [
   ['core.mask', mask],
+  ['core.filters', filters],
   ['core.shadowHeight', shadowHeight],
   ['core.segments', segments],
   ['core.tabs', tabs],

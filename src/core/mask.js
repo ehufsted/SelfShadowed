@@ -1,7 +1,7 @@
 // Image -> the plan's black/white mask and the smooth field every later stage
 // reads.
 //
-//   gray -> working raster (maxDim on the long side) -> threshold
+//   gray -> working raster (maxDim on the long side) -> filters -> threshold
 //   -> despeckle black, then white (MATLAB's ~bwareaopen(~bwareaopen(im)))
 //   -> FIELD: 1 = white (lit floor), 0 = black (shadow), Gaussian-blurred
 //
@@ -14,6 +14,7 @@
 // mm = px * dpx.
 
 import { fromImageData, resize, makeImage, blurGaussian } from '../shim/image.js';
+import { applyFilters } from './filters.js';
 
 /**
  * 4-connected components of the set pixels (from HalftoneCuttable's edt.js).
@@ -63,8 +64,9 @@ export function buildMask(rgba, s) {
   const k = s.maxDim / Math.max(gray0.w, gray0.h);
   const w = Math.max(4, Math.round(gray0.w * k));
   const h = Math.max(4, Math.round(gray0.h * k));
-  const gray = resize(gray0, w, h);
   const dpx = s.widthMm / w;
+  // the image filters (core/filters.js) run on the working raster, before the threshold
+  const gray = applyFilters(resize(gray0, w, h), s.filters, dpx);
 
   const dark = new Uint8Array(w * h);
   for (let i = 0; i < dark.length; i++) {
@@ -77,7 +79,7 @@ export function buildMask(rgba, s) {
   removeSmall(light, w, h, minPx);
   for (let i = 0; i < dark.length; i++) dark[i] = 1 - light[i];
 
-  return fieldFromDark(dark, w, h, dpx, s.blurPx);
+  return { ...fieldFromDark(dark, w, h, dpx, s.blurPx), gray: gray.data };
 }
 
 /** The blurred field from a binary dark mask. Also how tests build exact fixtures. */

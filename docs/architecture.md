@@ -23,7 +23,7 @@ editing tabs re-runs only `buildKit`.
 
 | Stage | Module | Invariant |
 |---|---|---|
-| mask | `core/mask.js` | Gray → threshold → despeckle black, then white → FIELD (1 = white), Gaussian-blurred. |
+| mask | `core/mask.js`, `core/filters.js` | Gray → working raster → the filter chain (blur, CLAHE, Kuwahara; sizes in mm) → threshold → despeckle black, then white → FIELD (1 = white), Gaussian-blurred. |
 | boundaries | `core/boundaries.js` | The field's 0.5 contour, simplified, smoothed over about a pixel, and resampled to `step`. Points on the raster edge are flagged `border`. |
 | heights | `core/shadowHeight.js` | Ray-march from each point away from the light to where the field climbs back through **0.5** (bisected). |
 | strips | `core/segments.js` | Walls are the stretches with h ≥ minH: short gaps are bridged, short walls dropped, long ones split with joins. **White is on the left** of every wall. |

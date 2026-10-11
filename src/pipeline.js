@@ -26,7 +26,7 @@ import { gridWalls } from './core/gridWalls.js';
 
 /** The settings computeGeometry depends on; anything else only needs buildKit. */
 export const GEOMETRY_KEYS = [
-  'widthMm', 'maxDim', 'threshold', 'invert', 'despeckleMm2', 'blurPx',
+  'widthMm', 'maxDim', 'threshold', 'invert', 'despeckleMm2', 'blurPx', 'filters',
   'lightType', 'lightX', 'lightY', 'lightZ', 'lightAz', 'lightElev',
   'maxH', 'smoothMm', 'stepOverlapMm',
 ];
@@ -163,6 +163,7 @@ export function buildKit(geom, settings, onProgress = () => {}) {
   return {
     plan: { w: M.w, h: M.h, dpx: M.dpx, W: M.W, H: M.H },
     dark: M.dark,
+    gray: M.gray,   // the filtered gray image the threshold read (undefined for test masks)
     loops: loops.map((l) => ({ xs: l.xs, ys: l.ys, h: l.h, border: l.border })),
     light, runs, flats, sheets, shadow, score, diag, clashes, warnings,
     stats: {
