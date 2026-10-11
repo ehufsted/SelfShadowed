@@ -184,7 +184,7 @@ powershell -ExecutionPolicy Bypass -File run-tests.ps1
 ```
 
 This serves the repo, loads the harness in headless Chrome or Edge, and prints every check.
-It exits 0 if all pass, 1 if any fail, and 2 if it cannot run. To run some sections only,
+After the harness it also boots the app itself and checks that it gets past start-up. The harness tests the modules, so a syntax error in the UI code would otherwise go unnoticed. It exits 0 if all pass, 1 if any fail, and 2 if it cannot run. To run some sections only,
 name them (the names are in `tests/index.js`):
 
 ```powershell

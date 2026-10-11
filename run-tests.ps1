@@ -80,6 +80,24 @@ try {
   } else {
     $code = 1
   }
+
+  # The harness tests the modules, not the page: also boot the app itself and
+  # check it got past start-up (a syntax error anywhere in its modules leaves
+  # the status at "loading..." and every control empty). Not with -Only.
+  if (-not $Only) {
+    $appDir = $profileDir + '-app'
+    $app = & $Browser --headless=new --disable-gpu --no-first-run --no-default-browser-check `
+      "--user-data-dir=$appDir" --virtual-time-budget=20000 --dump-dom "http://localhost:$Port/" 2>$null | Out-String
+    Remove-Item -Recurse -Force $appDir -ErrorAction SilentlyContinue
+    $st = [regex]::Match($app, '<span id="status"[^>]*>([^<]*)</span>').Groups[1].Value
+    $width = [regex]::Match($app, 'id="widthMm"[^>]*').Value
+    if (-not $st -or $st -match 'loading' -or $st -match '^error') {
+      Write-Host "FAIL the app boots -- status: '$st'"
+      $code = 1
+    } else {
+      Write-Host "PASS the app boots -- status: '$st'"
+    }
+  }
 } finally {
   Stop-Job $server -ErrorAction SilentlyContinue
   Remove-Job $server -Force -ErrorAction SilentlyContinue

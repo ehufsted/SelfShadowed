@@ -349,8 +349,8 @@ function paint() {
   $('sheetPick').hidden = state.view !== 'sheets';
   $('rulersBox').hidden = state.view === '3d' || state.view === 'strips';
   const screenHints = {
-    shadow: 'The screen's shadow lines as they fall; the footer's tone error compares them, averaged at the screen's scale, with the image's gray',
-    plan: 'The image's gray under the screen's walls · drag, double-click and right-click tabs as usual',
+    shadow: "The screen's shadow lines as they fall; the footer's tone error compares them, averaged at the screen's scale, with the image's gray",
+    plan: "The image's gray under the screen's walls · drag, double-click and right-click tabs as usual",
   };
   $('viewHint').textContent = (state.result && state.result.toneMode === 'lines' && screenHints[state.view]) || HINTS[state.view];
   const res = state.result;
