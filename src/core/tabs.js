@@ -89,7 +89,9 @@ export function placeTabs(run, s, corners) {
   const { lo, hi } = tabRange(run, s);
   const fit = hi < lo ? 0 : Math.floor((hi - lo) / (s.tabW + MIN_GAP)) + 1;
   if (edit && Array.isArray(edit.s) && Math.abs(edit.L - run.L) <= Math.max(1, 0.05 * run.L)) {
-    us = edit.s.map((u) => Math.min(run.L, Math.max(0, u))).sort((a, b) => a - b);
+    // kept whole on the strip, so the cut tab and its ground slot agree
+    const lo0 = Math.min(s.tabW / 2, run.L / 2), hi0 = Math.max(run.L - s.tabW / 2, run.L / 2);
+    us = edit.s.map((u) => Math.min(hi0, Math.max(lo0, u))).sort((a, b) => a - b);
     manual = true;
   } else {
     if (edit) editDropped = true;

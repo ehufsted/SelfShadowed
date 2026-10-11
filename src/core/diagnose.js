@@ -20,7 +20,7 @@
 // buckets), so a list can say "12 px, past strip 7 at 41 mm: needs 23 mm".
 
 import { LEVEL, sampleField, shadowDir, heightFor } from './shadowHeight.js';
-import { project } from './geometry.js';
+import { project, cumLength } from './geometry.js';
 
 export const KINDS = {
   hairline: { label: 'hairline between walls', advice: 'raise Step overlap' },
@@ -67,6 +67,8 @@ export function diagnoseMisses(M, light, loops, runs, shadow, s) {
   const near = 1.5 * dpx;
   const runPts = grid(2), loopPts = grid(2);
   runs.forEach((r, ri) => { for (let m = 0; m < r.xs.length; m++) runPts.add(r.xs[m], r.ys[m], [ri, m]); });
+  // arc length along each loop (its points are not evenly spaced at height steps)
+  const loopS = loops.map((l) => cumLength(l.xs, l.ys));
   loops.forEach((l, li) => { for (let m = 0; m < l.xs.length; m++) loopPts.add(l.xs[m], l.ys[m], [li, m]); });
 
   const kinds = new Uint8Array(w * h);
@@ -116,7 +118,7 @@ export function diagnoseMisses(M, light, loops, runs, shadow, s) {
         if (outside || (l && l.border[lp[1]] && !s.frameWalls)) kind = 'edge';
         else if (need < s.minH) kind = 'low';
         else kind = 'dropped';
-        if (lp) ref = { loop: lp[0], u: lp[1] * loops[lp[0]].step };
+        if (lp) ref = { loop: lp[0], u: loopS[lp[0]][lp[1]] };
       }
     }
     kinds[p] = KIND_CODES.indexOf(kind);

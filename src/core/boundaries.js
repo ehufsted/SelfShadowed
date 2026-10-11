@@ -71,8 +71,8 @@ export function smoothClosed(xs, ys, sigma) {
 }
 
 /** Unit normal toward the black at every point of a closed loop. */
-export function darkNormals(M, xs, ys) {
-  const n = xs.length, side = whiteSide(M, xs, ys), out = new Array(n);
+export function darkNormals(M, xs, ys, side = whiteSide(M, xs, ys)) {
+  const n = xs.length, out = new Array(n);
   for (let i = 0; i < n; i++) {
     const a = (i - 1 + n) % n, b = (i + 1) % n;
     const tx = xs[b] - xs[a], ty = ys[b] - ys[a], L = Math.hypot(tx, ty) || 1;

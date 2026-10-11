@@ -72,7 +72,7 @@ export function buildStrip(run, tabs, corners, s) {
 
   // ---- bottom edge, right to left
   const feats = [
-    ...tabs.map((t) => ({ kind: 'tab', u: Math.min(L - w / 2, Math.max(w / 2, t.u)) })),
+    ...tabs.map((t) => ({ kind: 'tab', u: t.u })),
     ...cs.map((u) => ({ kind: 'notch', u })),
   ].sort((a, b) => b.u - a.u);
   const bottom = [[L, 0]];

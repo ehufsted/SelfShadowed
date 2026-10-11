@@ -71,6 +71,32 @@ export function run() {
   check('the pieces add up to the loop', Math.abs(r.strips.reduce((a, q) => a + q.L, 0) - P) < 0.5);
   check('ids run 1..n', r.strips.map((q) => q.id).join() === Array.from({ length: pieces }, (_, i) => i + 1).join());
 
+  // a one-point dip with a step pair at each side (as refineSteps leaves at
+  // wall ends): its true length is still 2 steps, so 1.5 mm bridges it
+  const dipAt = 40;
+  const dl = { ...loop, xs: [], ys: [], h: [], border: [] };
+  for (let i = 0; i < n; i++) {
+    const copies = i === dipAt - 1 || i === dipAt + 1 ? 2 : 1;   // a near-coincident pair either side
+    for (let c = 0; c < copies; c++) {
+      dl.xs.push(loop.xs[i]); dl.ys.push(loop.ys[i]); dl.border.push(0);
+      dl.h.push(i === dipAt || (c === 1 && i === dipAt - 1) || (c === 0 && i === dipAt + 1) ? 0 : 10);
+    }
+  }
+  const bridged = buildStrips(M, [dl], withDefaults({ ...base, bridgeGapMm: 1.5 }));
+  check('a gap is measured by its length, not its point count: a 1 mm dip with step pairs bridges at 1.5 mm',
+    bridged.strips.length === 1 && bridged.strips[0].joinStart !== null, `${bridged.strips.length} strip(s)`);
+
+  // pieces never exceed the stock, even when L / pieces is a hair under it
+  let worstOver = -Infinity;
+  for (const k of [2, 3, 4]) {
+    for (const d of [0.01, 0.1, 0.24, 0.26]) {
+      const maxStripMm = P / k + d;
+      const rr = buildStrips(M, [withH((a) => 10 + 5 * Math.cos(a))], withDefaults({ ...base, maxStripMm }));
+      worstOver = Math.max(worstOver, ...rr.strips.map((q) => q.L - maxStripMm));
+    }
+  }
+  check('split pieces stay within the max strip length however close L / pieces is to it', worstOver <= 1e-9, `worst ${num(worstOver, 3)} mm over`);
+
   // the image edge
   const E = maskOf(60, 40, 1, (x) => x < 20);
   const [el] = traceBoundaries(E, 0.5, 0);
@@ -81,5 +107,4 @@ export function run() {
   check('frame walls off: no wall along the image edge, only the 40 mm inner edge', Math.abs(lenOff - 40) < 2, `${num(lenOff, 1)} mm`);
   check('frame walls on: the edge stretches are walls too', lenOn > lenOff + 30, `${num(lenOn, 1)} mm`);
   check('the loop is mostly on the image edge (flagged border)', el.border.reduce((a, b) => a + b, 0) > el.xs.length / 2);
-  void n;
 }

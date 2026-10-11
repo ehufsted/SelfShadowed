@@ -10,7 +10,7 @@
 
 import { withDefaults } from './core/units.js';
 import { buildMask } from './core/mask.js';
-import { traceBoundaries, darkNormals } from './core/boundaries.js';
+import { traceBoundaries, darkNormals, whiteSide } from './core/boundaries.js';
 import { makeLight, refineSteps, smoothHeights } from './core/shadowHeight.js';
 import { buildStrips } from './core/segments.js';
 import { findCorners } from './core/corners.js';
@@ -51,8 +51,9 @@ export function geometryFromMask(M, settings, onProgress = () => {}) {
   let capped = 0;
   const jump = Math.max(1, 4 * M.dpx);
   for (const loop of loops) {
-    const r = refineSteps(M, light, loop, darkNormals(M, loop.xs, loop.ys), jump, s.stepOverlapMm);
-    Object.assign(loop, { xs: r.xs, ys: r.ys, border: r.border, breaks: r.breaks });
+    const side = whiteSide(M, loop.xs, loop.ys);
+    const r = refineSteps(M, light, loop, darkNormals(M, loop.xs, loop.ys, side), jump, s.stepOverlapMm);
+    Object.assign(loop, { xs: r.xs, ys: r.ys, border: r.border, breaks: r.breaks, side });
     loop.rawH = r.h;
     loop.t = r.t;
     const sm = smoothHeights(r.h, loop.step, s.smoothMm, r.breaks);

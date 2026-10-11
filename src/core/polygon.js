@@ -11,39 +11,6 @@ export function polyArea(P) {
   return a / 2;
 }
 
-export function polyPerimeter(P) {
-  const { xs, ys } = P, n = xs.length;
-  let L = 0;
-  for (let i = 0; i < n; i++) {
-    const j = i + 1 === n ? 0 : i + 1;
-    L += Math.hypot(xs[j] - xs[i], ys[j] - ys[i]);
-  }
-  return L;
-}
-
-export function polyBounds(P) {
-  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  for (let i = 0; i < P.xs.length; i++) {
-    x0 = Math.min(x0, P.xs[i]); x1 = Math.max(x1, P.xs[i]);
-    y0 = Math.min(y0, P.ys[i]); y1 = Math.max(y1, P.ys[i]);
-  }
-  return { x0, y0, x1, y1 };
-}
-
-export const translatePoly = (P, dx, dy) => ({
-  xs: Array.from(P.xs, (x) => x + dx), ys: Array.from(P.ys, (y) => y + dy),
-});
-
-/** Even-odd point in polygon. */
-export function pointInPoly(P, x, y) {
-  let c = false;
-  const { xs, ys } = P;
-  for (let i = 0, n = xs.length, j = n - 1; i < n; j = i++) {
-    if ((ys[i] > y) !== (ys[j] > y) && x < ((xs[j] - xs[i]) * (y - ys[i])) / (ys[j] - ys[i]) + xs[i]) c = !c;
-  }
-  return c;
-}
-
 /**
  * Do two CONVEX polygons overlap (with positive area)? Separating-axis test on
  * every edge normal of both. Touching counts as apart.

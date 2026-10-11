@@ -32,7 +32,8 @@ export function buildStrips(M, loops, s) {
   let nextId = 1, nextJoin = 1, dropped = 0;
 
   loops.forEach((loop, li) => {
-    const n = loop.xs.length, step = loop.step;
+    const n = loop.xs.length;
+    const seg = (a, b) => Math.hypot(loop.xs[b] - loop.xs[a], loop.ys[b] - loop.ys[a]);
     const banned = (i) => !s.frameWalls && loop.border[i];
     const on = new Uint8Array(n), hh = Float64Array.from(loop.h);
     for (let i = 0; i < n; i++) on[i] = hh[i] >= s.minH && !banned(i) ? 1 : 0;
@@ -49,8 +50,12 @@ export function buildStrips(M, loops, s) {
         if (on[k]) { i++; continue; }
         let j = i;
         while (j < n && !on[(start + j) % n]) j++;
-        const gap = j - i;
-        let ok = (gap + 1) * step < s.bridgeGapMm;
+        // true arc length from the wall point before the gap to the one after
+        // (refineSteps puts a close pair at each wall end, so counting points
+        // would overstate it)
+        let gapLen = 0;
+        for (let g = i - 1; g < j; g++) gapLen += seg((start + g + n) % n, (start + g + 1) % n);
+        let ok = gapLen < s.bridgeGapMm;
         for (let g = i; ok && g < j; g++) if (banned((start + g) % n)) ok = false;
         if (ok) for (let g = i; g < j; g++) { const q = (start + g) % n; on[q] = 1; hh[q] = Math.max(hh[q], s.minH); }
         i = j;
@@ -78,13 +83,13 @@ export function buildStrips(M, loops, s) {
       if (cur) stretches.push(cur);
     }
 
-    const side = whiteSide(M, loop.xs, loop.ys);
+    const side = loop.side || whiteSide(M, loop.xs, loop.ys);
     for (let idx of stretches) {
       // true arc length: points are evenly spaced except at height steps,
       // where refineSteps added a close pair
       const cum = [0];
       for (let q = 1; q < idx.length; q++) {
-        cum.push(cum[q - 1] + Math.hypot(loop.xs[idx[q]] - loop.xs[idx[q - 1]], loop.ys[idx[q]] - loop.ys[idx[q - 1]]));
+        cum.push(cum[q - 1] + seg(idx[q - 1], idx[q]));
       }
       const L = cum[cum.length - 1];
       if (L < s.minRunMm) { dropped++; continue; }
@@ -95,8 +100,11 @@ export function buildStrips(M, loops, s) {
       }
       const xs = idx.map((k) => loop.xs[k]), ys = idx.map((k) => loop.ys[k]);
       const hs = idx.map((k) => hh[k]);
-      const pieces = Math.max(1, Math.ceil(L / maxLen - 1e-9));
-      // piece boundaries at the last vertex at or before each equal division of L
+      // Cuts snap to the last vertex at or before each equal division of L, so
+      // a piece can run one segment past L / pieces: size pieces for that.
+      let gMax = 0;
+      for (let q = 1; q < cum.length; q++) gMax = Math.max(gMax, cum[q] - cum[q - 1]);
+      const pieces = Math.max(1, Math.ceil(L / Math.max(maxLen / 2, maxLen - gMax) - 1e-9));
       const cut = [0];
       for (let p = 1; p < pieces; p++) {
         const want = (p * L) / pieces;

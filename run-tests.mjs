@@ -1,7 +1,7 @@
 // Headless harness runner, for when a JS runtime is available:
 //
 //   node run-tests.mjs              everything
-//   node run-tests.mjs structure    one section
+//   node run-tests.mjs pipeline     one section
 //   deno run --allow-read run-tests.mjs
 //
 // Exits non-zero if any check failed.

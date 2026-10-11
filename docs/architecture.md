@@ -104,7 +104,7 @@ strip has constant width and runs as far as the long shadow, so it shows up as d
 applies only where both sides cast a shadow. A step down to zero is where a wall really
 ends, and extending that wall would throw its shadow across white.
 
-Measured on the stormtrooper and rings fixtures, 0.5 mm roughly halves the missed black for
+Measured on a stormtrooper image (not bundled) and the rings fixture, 0.5 mm roughly halves the missed black for
 a similar amount of extra shade. At 1 mm and above, the extra shade outgrows the gain.
 Extending wall ends instead was also tried: it changed nothing on the stormtrooper, because
 the hairline is not on the side the wall end extends toward.

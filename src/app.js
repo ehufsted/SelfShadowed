@@ -79,12 +79,15 @@ function onWorkerMessage(ev) {
   if (msg.type === 'progress') { setStatus(msg.stage + '…'); return; }
   state.pending = false;
   if (msg.type === 'error') {
+    // the last good result (and its settings) still stands: export it as it was
+    for (const id of ['exportSVG', 'exportDXF', 'guide']) $(id).disabled = !(state.result && state.result.runs.length);
     setStatus(`error: ${msg.message}`, 'bad');
     console.error(msg.stack || msg.message);
     return;
   }
   if (msg.type === 'done') {
     state.result = msg;
+    state.resultSettings = state.jobSettings;   // what this result was built with (export, guide)
     if (state.sel && !findTab(state.sel.id, state.sel.idx)) state.sel = null;
     state.missSel = null;
     setStatus('ready');
@@ -110,7 +113,9 @@ function run() {
   state.jobId++;
   state.pending = true;
   setStatus('working…');
-  worker.postMessage({ type: 'run', jobId: state.jobId, settings: state.settings });
+  state.jobSettings = JSON.parse(JSON.stringify(state.settings));
+  for (const id of ['exportSVG', 'exportDXF', 'guide']) $(id).disabled = true;
+  worker.postMessage({ type: 'run', jobId: state.jobId, settings: state.jobSettings });
 }
 
 function setStatus(text, cls = '') {
@@ -201,10 +206,10 @@ drop.addEventListener('drop', (e) => {
 for (const b of document.querySelectorAll('[data-sample]')) {
   b.addEventListener('click', () => {
     const k = b.dataset.sample;
-    if (k === 'trooper') {
-      // the MATLAB prototype's test image
-      fetch('assets/stormtrooper.jpg').then((r) => r.blob())
-        .then((blob) => loadFile(new File([blob], 'stormtrooper.jpg')))
+    if (k === 'rhino') {
+      // a photo (HalftoneCuttable's sample)
+      fetch('assets/rhino.jpg').then((r) => { if (!r.ok) throw new Error(`${r.status} ${r.statusText}`); return r.blob(); })
+        .then((blob) => loadFile(new File([blob], 'rhino.jpg')))
         .catch((err) => setStatus(`could not load the sample: ${err.message}`, 'bad'));
       return;
     }
@@ -213,6 +218,8 @@ for (const b of document.querySelectorAll('[data-sample]')) {
 }
 
 // --------------------------------------------------------------------- tabs
+/** Tabs are drawn, and so can be edited, only in these views. */
+const tabView = () => state.view === 'plan' || state.view === 'strips';
 function findRun(id) { return state.result && state.result.runs.find((r) => r.id === id); }
 function findTab(id, idx) { const r = findRun(id); return r && r.tabs[idx]; }
 
@@ -235,7 +242,7 @@ $('resetStripTabs').addEventListener('click', () => {
   scheduleRun(0);
 });
 document.addEventListener('keydown', (e) => {
-  if ((e.key === 'Delete' || e.key === 'Backspace') && state.sel && !/INPUT|SELECT/.test(document.activeElement.tagName)) {
+  if ((e.key === 'Delete' || e.key === 'Backspace') && state.sel && tabView() && !/INPUT|SELECT/.test(document.activeElement.tagName)) {
     const { id, idx } = state.sel;
     state.sel = null;
     editTabs(id, (us) => us.filter((_, i) => i !== idx));
@@ -332,13 +339,15 @@ function paintPlan(res, sw, sh, check) {
   const X = (x) => f.ox + x * f.k, Y = (y) => f.oy + y * f.k;
   ctx.fillStyle = '#fff';
   ctx.fillRect(0, 0, f.cw, f.ch);
-  const img = check
+  // built once per result, not on every paint (a drag repaints per mousemove)
+  const key = check ? '_checkImg' : '_planImg';
+  const img = res[key] || (res[key] = check
     ? rasterImage(res, (i) => {
       const t = res.dark[i], s = res.shadow[i];
       if (t && !s) return MISS_COLORS[KIND_CODES[res.diag.kinds[i]]] || [224, 80, 90];
       return t && s ? [70, 70, 76] : s ? [80, 130, 235] : [255, 255, 255];
     })
-    : rasterImage(res, (i) => (res.dark[i] ? [200, 200, 205] : [255, 255, 255]));
+    : rasterImage(res, (i) => (res.dark[i] ? [200, 200, 205] : [255, 255, 255])));
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(img, X(0), Y(0), res.plan.W * f.k, res.plan.H * f.k);
   ctx.strokeStyle = '#999';
@@ -595,6 +604,7 @@ canvas.addEventListener('mousedown', (e) => {
     writeControls(); saveSettings(); scheduleRun(0);
     return;
   }
+  if (!tabView()) return;
   const hit = hitTab(px, py);
   state.sel = hit ? { id: hit.id, idx: hit.idx } : null;
   if (hit) { state.drag = { id: hit.id, idx: hit.idx, moved: false }; state.selStrip = hit.id; $('resetStripTabs').disabled = false; }
@@ -630,13 +640,13 @@ window.addEventListener('mouseup', () => {
   }
 });
 canvas.addEventListener('dblclick', (e) => {
-  if (state.view !== 'plan' && state.view !== 'strips') return;
+  if (!tabView()) return;
   const [px, py] = eventPos(e);
   const hit = hitRun(px, py);
   if (hit) editTabs(hit.id, (us) => [...us, hit.u].sort((a, b) => a - b));
 });
 canvas.addEventListener('contextmenu', (e) => {
-  if (state.view !== 'plan' && state.view !== 'strips') return;
+  if (!tabView()) return;
   const [px, py] = eventPos(e);
   const hit = hitTab(px, py);
   if (!hit) return;
@@ -699,7 +709,7 @@ $('exportDXF').addEventListener('click', () => {
   state.result.sheets.forEach((sh, i) => setTimeout(() => downloadFile(sheetDXF(sh), fileName(sh, 'dxf'), 'application/dxf'), i * 250));
 });
 $('guide').addEventListener('click', () => {
-  const html = guideHTML(state.result, state.settings, state.imageName);
+  const html = guideHTML(state.result, state.resultSettings, state.imageName);
   const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
   window.open(url, '_blank');
   setTimeout(() => URL.revokeObjectURL(url), 60000);

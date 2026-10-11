@@ -14,7 +14,33 @@
 // mm = px * dpx.
 
 import { fromImageData, resize, makeImage, blurGaussian } from '../shim/image.js';
-import { components } from './edt.js';
+
+/**
+ * 4-connected components of the set pixels (from HalftoneCuttable's edt.js).
+ * @returns {{id:Int32Array, sizes:number[]}} id -1 off the set
+ */
+export function components(mask, w, h) {
+  const id = new Int32Array(w * h).fill(-1);
+  const stack = new Int32Array(w * h);
+  const sizes = [];
+  for (let s = 0; s < w * h; s++) {
+    if (!mask[s] || id[s] >= 0) continue;
+    const c = sizes.length;
+    let top = 0, n = 0;
+    stack[top++] = s; id[s] = c;
+    while (top > 0) {
+      const k = stack[--top];
+      n++;
+      const x = k % w;
+      if (x > 0 && mask[k - 1] && id[k - 1] < 0) { id[k - 1] = c; stack[top++] = k - 1; }
+      if (x < w - 1 && mask[k + 1] && id[k + 1] < 0) { id[k + 1] = c; stack[top++] = k + 1; }
+      if (k >= w && mask[k - w] && id[k - w] < 0) { id[k - w] = c; stack[top++] = k - w; }
+      if (k + w < w * h && mask[k + w] && id[k + w] < 0) { id[k + w] = c; stack[top++] = k + w; }
+    }
+    sizes.push(n);
+  }
+  return { id, sizes };
+}
 
 /** Clear every 4-connected component of `mask` smaller than minPx. In place. */
 export function removeSmall(mask, w, h, minPx) {

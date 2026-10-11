@@ -90,6 +90,10 @@ export function run() {
   const stale = placeTabs(line, withDefaults({ ...s, tabEdits: { 1: { L: 60, s: [10] } } }), []);
   check('an edit made for a strip of a different length is dropped (auto layout instead)', stale.editDropped && stale.tabs.length === 4 && !stale.tabs[0].manual);
 
+  const nearEnd = placeTabs(line, withDefaults({ ...s, tabEdits: { 1: { L: line.L, s: [0.5] } } }), []);
+  check('an edited tab dragged off the end is kept whole on the strip (and flagged)', nearEnd.tabs[0].u === s.tabW / 2 && nearEnd.tabs[0].reason === 'end',
+    `u = ${nearEnd.tabs[0].u}`);
+
   // too short
   const stub = { id: 5, ...polyRun([[0, 0], [7, 0]]) };
   const sh = autoTabs(stub, s, []);

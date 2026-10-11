@@ -68,7 +68,7 @@ where the guide says.
   - A red band below the floor line marks where no tab can go.
 - **Sheets:** the ground sheet and the stock sheets, with the strips packed onto them.
 
-Samples: a star, blobs, rings, text, and the stormtrooper from the MATLAB prototype.
+Samples: a star, blobs, rings, text, and a rhino photo.
 
 ## Tabs
 
