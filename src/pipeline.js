@@ -22,6 +22,7 @@ import { renderShadow, compareShadow } from './core/shadowRender.js';
 import { diagnoseMisses } from './core/diagnose.js';
 import { wallClashes } from './core/clearance.js';
 import { innerWalls } from './core/innerWalls.js';
+import { gridWalls } from './core/gridWalls.js';
 
 /** The settings computeGeometry depends on; anything else only needs buildKit. */
 export const GEOMETRY_KEYS = [
@@ -76,11 +77,11 @@ export function buildKit(geom, settings, onProgress = () => {}) {
   if (dropped) warnings.push(`${dropped} wall${dropped > 1 ? 's' : ''} shorter than the min strip length left out`);
 
   // inner walls carry on the shade where capped walls' shadows fall short
-  if (s.innerWalls) {
+  if (s.innerStyle !== 'off') {
     onProgress('inner walls');
     let id = runs.reduce((m, r) => Math.max(m, r.id), 0) + 1;
     let join = runs.reduce((m, r) => Math.max(m, r.joinStart || 0, r.joinEnd || 0), 0) + 1;
-    const inner = innerWalls(M, light, runs, s, maxStripLength(s));
+    const inner = (s.innerStyle === 'grid' ? gridWalls : innerWalls)(M, light, runs, s, maxStripLength(s));
     inner.forEach((r, k) => {
       r.id = id++;
       if (k > 0 && inner[k - 1].joinsNext) r.joinStart = inner[k - 1].joinEnd;

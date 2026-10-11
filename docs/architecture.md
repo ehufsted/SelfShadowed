@@ -139,6 +139,29 @@ miss and meets an inner wall before reaching the boundary, it blames that inner 
 The caveat: inner walls stand in the black, so their thin top edges can be seen from some
 viewing angles.
 
+### Grid inner walls
+
+`core/gridWalls.js` is the alternative to tracing. It uses one global grid across the light,
+spaced by how far a max-height wall's shadow reaches, less the overlap:
+
+- directional: lines p = k·S, with S = maxH / tan e − overlap;
+- point: circles r_k+1 = r_k · Lz / (Lz − maxH) − overlap.
+
+The grid is global, but coverage still holds: a capped boundary wall's shadow is exactly one
+spacing long, so whatever grid line comes next behind it lies inside that shadow.
+
+Grid walls go only into the **deficit**: what the boundary walls would shade at their
+needed, uncapped heights (`run.need`, carried from `segments.js`) but don't at their capped
+ones. A grid point gets a wall when all of these hold:
+
+- it is black;
+- it is clear of every boundary wall, by wallT + slotClear;
+- deficit lies along its ray before the next grid line, and before the ray leaves the black.
+
+Skipping a point because it is too close to a boundary wall leaves at most a sliver of
+(clear − overlap) unshaded. The marked stretches become walls through `innerWalls.wallAlong`,
+the same as traced paths.
+
 ### Which face is which
 
 Walls run with white (the lit side) on their left. The flat strip is drawn with u

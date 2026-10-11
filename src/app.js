@@ -23,6 +23,7 @@ const STORE = 'selfshadowed.settings.v1';
 
 const NUM_KEYS = Object.keys(DEFAULTS).filter((k) => typeof DEFAULTS[k] === 'number');
 const BOOL_KEYS = Object.keys(DEFAULTS).filter((k) => typeof DEFAULTS[k] === 'boolean');
+const STR_KEYS = Object.keys(DEFAULTS).filter((k) => typeof DEFAULTS[k] === 'string');   // selects
 
 const state = {
   settings: loadSettings(),
@@ -45,6 +46,9 @@ const state = {
 function loadSettings() {
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(STORE) || '{}'); } catch { saved = {}; }
+  // an older version saved an innerWalls checkbox; it is innerStyle now
+  if (saved.innerWalls === false) saved.innerStyle = 'off';
+  delete saved.innerWalls;
   const s = { ...DEFAULTS, ...saved };
   s.tabEdits = {};       // edits belong to one image; never restored
   return s;
@@ -129,15 +133,16 @@ function writeControls() {
   const s = state.settings;
   for (const k of NUM_KEYS) if ($(k)) $(k).value = s[k];
   for (const k of BOOL_KEYS) if ($(k)) $(k).checked = s[k];
-  $('lightType').value = s.lightType;
+  for (const k of STR_KEYS) if ($(k)) $(k).value = s[k];
   showLightRows();
 }
 function showLightRows() {
   for (const el of document.querySelectorAll('[data-light]')) el.hidden = el.dataset.light !== state.settings.lightType;
+  for (const el of document.querySelectorAll('[data-inner]')) el.hidden = el.dataset.inner !== state.settings.innerStyle;
 }
 function onControl(ev) {
   const el = ev.target, k = el.id;
-  if (k === 'lightType') { state.settings.lightType = el.value; showLightRows(); }
+  if (STR_KEYS.includes(k)) { state.settings[k] = el.value; showLightRows(); }
   else if (NUM_KEYS.includes(k)) {
     const v = parseFloat(el.value);
     if (!isFinite(v)) return;

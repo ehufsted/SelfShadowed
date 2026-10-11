@@ -164,8 +164,13 @@
       <div class="row"><label for="bridgeGapMm">Bridge gaps under</label><input id="bridgeGapMm" type="number" step="0.5" min="0"><span class="unit">mm</span></div>
       <div class="row"><label for="maxStripMm">Max strip length</label><input id="maxStripMm" type="number" step="10" min="20"><span class="unit">mm</span></div>
       <label class="check"><input id="frameWalls" type="checkbox"> Frame walls (where black meets the image edge)</label>
-      <label class="check"><input id="innerWalls" type="checkbox"> Inner walls (behind walls capped at the max height)</label>
-      <div class="row"><label for="innerSimplifyMm">Inner wall straightening</label><input id="innerSimplifyMm" type="number" step="0.5" min="0.25"><span class="unit">mm</span></div>
+      <div class="row"><label for="innerStyle">Inner walls</label>
+        <select id="innerStyle" title="behind walls capped at the max height">
+          <option value="traced">Traced (follow the short shadows)</option>
+          <option value="grid">Grid (across the light)</option>
+          <option value="off">Off</option>
+        </select></div>
+      <div class="row" data-inner="traced"><label for="innerSimplifyMm">Inner wall straightening</label><input id="innerSimplifyMm" type="number" step="0.5" min="0.25"><span class="unit">mm</span></div>
     </div>
   </details>
 

@@ -27,8 +27,10 @@ export const DEFAULTS = {
   minH: 2,             // lower walls are left out
   maxH: 80,            // taller walls are capped (their shadows fall short)
   smoothMm: 1,         // height smoothing along the boundary, sigma
-  innerWalls: true,    // behind walls capped at maxH, more walls carry the shade on
-  innerSimplifyMm: 2,  // how far an inner wall may stray from the tip line, to run straighter
+  innerStyle: 'traced', // behind walls capped at maxH, more walls carry the shade on:
+                       //   'traced' follow each short shadow's tip, 'grid' perpendicular
+                       //   to the light at no-shading spacing, 'off'
+  innerSimplifyMm: 2,  // how far a traced inner wall may stray from the tip line, to run straighter
   stepOverlapMm: 0.5,  // at a height step, the taller side carries on this far (see refineSteps)
   minRunMm: 8,         // shorter walls are left out (8 fits one tab)
   bridgeGapMm: 2,      // gaps in a wall shorter than this are filled at minH
@@ -70,6 +72,9 @@ export const DEFAULTS = {
 export function withDefaults(settings = {}) {
   const s = { ...DEFAULTS, ...settings };
   s.tabEdits = settings.tabEdits || {};
+  // innerWalls: false (as older settings and the tests say it) means off
+  if (settings.innerWalls === false) s.innerStyle = 'off';
+  if (!['off', 'traced', 'grid'].includes(s.innerStyle)) s.innerStyle = 'traced';
   if (!(s.widthMm > 0)) throw new Error('the plan width must be positive');
   if (s.lightType === 'point' && !(s.lightZ > 0)) throw new Error('the light must be above the ground');
   if (s.lightType === 'dir' && !(s.lightElev > 0 && s.lightElev < 90)) throw new Error('the light elevation must be between 0 and 90 degrees');

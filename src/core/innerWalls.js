@@ -136,7 +136,7 @@ function cappedStretches(run, maxH) {
 }
 
 /** An inner wall along path P: resampled, measured, trimmed, split for the stock. */
-function wallAlong(M, light, P, s, depth, maxLen) {
+export function wallAlong(M, light, P, s, depth, maxLen) {
   const out = [];
   // resample, measure, trim what needs no wall
   const path = makeRun(P.xs, P.ys);

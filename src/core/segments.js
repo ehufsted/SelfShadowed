@@ -100,6 +100,8 @@ export function buildStrips(M, loops, s) {
       }
       const xs = idx.map((k) => loop.xs[k]), ys = idx.map((k) => loop.ys[k]);
       const hs = idx.map((k) => hh[k]);
+      // the height each point would need uncapped (grid inner walls fill the difference)
+      const need = idx.map((k) => Math.max(hh[k], loop.rawH ? loop.rawH[k] : hh[k]));
       // Cuts snap to the last vertex at or before each equal division of L, so
       // a piece can run one segment past L / pieces: size pieces for that.
       let gMax = 0;
@@ -122,7 +124,7 @@ export function buildStrips(M, loops, s) {
         const joinEnd = last ? loopJoin : nextJoin++;
         strips.push({
           id: nextId++, loop: li, ...run,
-          h: Float64Array.from(hs.slice(a, b + 1)),
+          h: Float64Array.from(hs.slice(a, b + 1)), need: Float64Array.from(need.slice(a, b + 1)),
           joinStart: prevJoin, joinEnd,
         });
         prevJoin = joinEnd;
