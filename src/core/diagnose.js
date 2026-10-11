@@ -20,7 +20,7 @@
 // buckets), so a list can say "12 px, past strip 7 at 41 mm: needs 23 mm".
 
 import { LEVEL, sampleField, shadowDir, heightFor } from './shadowHeight.js';
-import { project, cumLength } from './geometry.js';
+import { project, cumLength, pointGrid, segmentsCross } from './geometry.js';
 
 export const KINDS = {
   hairline: { label: 'hairline between walls', advice: 'raise Step overlap' },
@@ -33,25 +33,6 @@ export const KINDS = {
 };
 export const KIND_CODES = ['', ...Object.keys(KINDS)];   // per-pixel code -> kind
 
-/** A spatial hash of points, for nearest-point queries. */
-function grid(cell) {
-  const map = new Map();
-  const key = (x, y) => `${Math.floor(x / cell)},${Math.floor(y / cell)}`;
-  return {
-    add(x, y, v) { const k = key(x, y); (map.get(k) || map.set(k, []).get(k)).push([x, y, v]); },
-    nearest(x, y, r) {
-      let best = null, bd = r;
-      const cx = Math.floor(x / cell), cy = Math.floor(y / cell), reach = Math.ceil(r / cell);
-      for (let i = cx - reach; i <= cx + reach; i++) for (let j = cy - reach; j <= cy + reach; j++) {
-        for (const p of map.get(`${i},${j}`) || []) {
-          const d = Math.hypot(p[0] - x, p[1] - y);
-          if (d <= bd) { bd = d; best = p[2]; }
-        }
-      }
-      return best;
-    },
-  };
-}
 
 /**
  * @param {object} M      mask (field, dark target)
@@ -65,13 +46,29 @@ function grid(cell) {
 export function diagnoseMisses(M, light, loops, runs, shadow, s) {
   const { w, h, dpx } = M;
   const near = 1.5 * dpx;
-  const runPts = grid(2), loopPts = grid(2);
+  const runPts = pointGrid(2), loopPts = pointGrid(2);
   runs.forEach((r, ri) => { for (let m = 0; m < r.xs.length; m++) runPts.add(r.xs[m], r.ys[m], [ri, m]); });
   // inner walls stand inside the black, so a ray walked back from a miss can
   // meet one before it reaches the boundary: that wall is the one responsible
-  const innerPts = grid(2);
+  // (a crossing test against the inner walls' SEGMENTS: a ray can pass between
+  // two of a wall's points without coming near either)
+  const segCell = 2, innerSegs = new Map();
   let anyInner = false;
-  runs.forEach((r, ri) => { if (r.inner) { anyInner = true; for (let m = 0; m < r.xs.length; m++) innerPts.add(r.xs[m], r.ys[m], [ri, m]); } });
+  runs.forEach((r) => {
+    if (!r.inner) return;
+    anyInner = true;
+    for (let m = 0; m + 1 < r.xs.length; m++) {
+      const k = `${Math.floor((r.xs[m] + r.xs[m + 1]) / 2 / segCell)},${Math.floor((r.ys[m] + r.ys[m + 1]) / 2 / segCell)}`;
+      (innerSegs.get(k) || innerSegs.set(k, []).get(k)).push([r.xs[m], r.ys[m], r.xs[m + 1], r.ys[m + 1]]);
+    }
+  });
+  const crossesInner = (x0, y0, x1, y1) => {
+    const cx = Math.floor(x1 / segCell), cy = Math.floor(y1 / segCell);
+    for (let i = cx - 1; i <= cx + 1; i++) for (let j = cy - 1; j <= cy + 1; j++) {
+      for (const [ax, ay, bx2, by2] of innerSegs.get(`${i},${j}`) || []) if (segmentsCross(x0, y0, x1, y1, ax, ay, bx2, by2)) return true;
+    }
+    return false;
+  };
   // arc length along each loop (its points are not evenly spaced at height steps)
   const loopS = loops.map((l) => cumLength(l.xs, l.ys));
   loops.forEach((l, li) => { for (let m = 0; m < l.xs.length; m++) loopPts.add(l.xs[m], l.ys[m], [li, m]); });
@@ -94,7 +91,7 @@ export function diagnoseMisses(M, light, loops, runs, shadow, s) {
     let t = 0, viaInner = false;
     const st = 0.25 * dpx;
     while (t < tMax && sampleField(M, qx + t * bx, qy + t * by) < LEVEL) {
-      if (anyInner && t > dpx && innerPts.nearest(qx + t * bx, qy + t * by, 0.5 * dpx)) { viaInner = true; break; }
+      if (anyInner && t > dpx && crossesInner(qx + (t - st) * bx, qy + (t - st) * by, qx + t * bx, qy + t * by)) { viaInner = true; break; }
       t += st;
     }
     if (!viaInner) {

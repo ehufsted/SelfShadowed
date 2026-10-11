@@ -10,7 +10,7 @@ import { pointAt, chordTangent, project } from './core/geometry.js';
 import { generateSample } from './app/samples.js';
 import { draw3D, defaultCamera } from './app/preview3d.js';
 import { KINDS, KIND_CODES, describeGroup } from './core/diagnose.js';
-import { FILTERS, filterById } from './core/filters.js';
+import { filterById, normalizeFilters } from './core/filters.js';
 
 /** Shadow-check colors for each kind of miss (see core/diagnose.js). */
 const MISS_COLORS = {
@@ -51,13 +51,7 @@ function loadSettings() {
   if (saved.innerWalls === false) saved.innerStyle = 'off';
   delete saved.innerWalls;
   const s = { ...DEFAULTS, ...saved };
-  // filters: saved over the defaults, filter by filter, so a newly added one appears
-  const df = DEFAULTS.filters, sf = saved.filters || {};
-  s.filters = {
-    order: [...(sf.order || []).filter((id) => df.order.includes(id)), ...df.order.filter((id) => !(sf.order || []).includes(id))],
-    on: { ...df.on, ...sf.on },
-    params: Object.fromEntries(df.order.map((id) => [id, { ...df.params[id], ...(sf.params && sf.params[id]) }])),
-  };
+  s.filters = normalizeFilters(saved.filters);   // a newly added filter appears, off
   s.tabEdits = {};       // edits belong to one image; never restored
   return s;
 }
@@ -152,7 +146,6 @@ function showLightRows() {
 /** The Filters section: one card per filter, in chain order, built from the registry. */
 function buildFilters() {
   const F = state.settings.filters;
-  for (const f of FILTERS) if (!F.order.includes(f.id)) F.order.push(f.id);
   const host = $('filters');
   host.innerHTML = F.order.map((id, i) => {
     const f = filterById(id), on = !!F.on[id], p = F.params[id] || {};

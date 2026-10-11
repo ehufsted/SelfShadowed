@@ -3,7 +3,8 @@
 import { check, section, num } from './runner.js';
 import { makeRun } from '../src/core/geometry.js';
 import { wallClashes } from '../src/core/clearance.js';
-import { runPipeline } from '../src/pipeline.js';
+import { runPipeline, geometryFromMask, buildKit } from '../src/pipeline.js';
+import { maskOf, plain } from './runner.js';
 import { generateSample } from '../src/app/samples.js';
 
 const line = (id, x0, y0, x1, y1, n = 100) => ({
@@ -30,6 +31,14 @@ export function run() {
   const hair = { id: 7, ...makeRun(xs, ys) };
   const self = wallClashes([hair], s);
   check('a wall doubling back 0.3 mm from itself collides with itself', self.length > 0 && self.every((c) => c.a === 7 && c.b === 7), `${self.length} stretch(es)`);
+
+  // walls meant to meet: a wall that closes on itself, and the pieces of a split one
+  const ringM = maskOf(100, 100, 1, (x, y) => { const r = Math.hypot(x - 50, y - 50); return r >= 20 && r < 35; });
+  const rs = { ...plain, lightX: 50, lightY: 50, lightZ: 100 };
+  const whole = buildKit(geometryFromMask(ringM, rs), rs);
+  const split = buildKit(geometryFromMask(ringM, rs), { ...rs, maxStripMm: 40 });
+  check('a wall closing on itself, or split into pieces at joins, is not a collision', whole.runs.length === 1 && whole.clashes.length === 0 &&
+    split.runs.length > 1 && split.clashes.length === 0, `${whole.clashes.length} / ${split.clashes.length} clash(es), ${split.runs.length} pieces`);
 
   const clean = ['star', 'blobs', 'rings'].every((k) => runPipeline(generateSample(k), {}).clashes.length === 0);
   check('the samples, at default settings, have no colliding walls', clean);

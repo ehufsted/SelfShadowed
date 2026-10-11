@@ -27,6 +27,7 @@ export function run() {
   check('without inner walls a capped wall shades only its first 21 mm', off.score.iou < 0.4, `IoU ${num(off.score.iou)}`);
   check('with them, three layers of inner walls shade the rest', layers === 3 && on.score.iou > 0.97,
     `${inner.length} inner wall(s) in ${layers} layer(s), IoU ${num(on.score.iou)}`);
+  check('with inner walls off, the shortfall is reported as a warning', off.warnings.some((w) => /capped at the max height/.test(w)), off.warnings.join('; '));
   const inBlack = inner.every((r) => Array.from(r.xs).every((x, i) => sampleField(band, x, r.ys[i]) < 0.5));
   check('every inner wall stands in the black', inBlack);
   check('every wall stays within the max height', on.runs.every((r) => Math.max(...r.h) <= s.maxH + 1e-9));

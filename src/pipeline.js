@@ -87,11 +87,9 @@ export function buildKit(geom, settings, onProgress = () => {}) {
       r.id = id++;
       if (k > 0 && inner[k - 1].joinsNext) r.joinStart = inner[k - 1].joinEnd;
       if (r.joinsNext) r.joinEnd = join++;
-      delete r.joinsNext;
     });
+    for (const r of inner) delete r.joinsNext;   // only after: the next piece reads it
     runs.push(...inner);
-  } else if (geom.capped) {
-    warnings.push(`walls capped at the max height (${geom.capped} points): their shadows fall short (inner walls are off)`);
   }
 
   onProgress('tabs');
@@ -152,6 +150,10 @@ export function buildKit(geom, settings, onProgress = () => {}) {
   const shadow = renderShadow(runs, light, M);
   const score = compareShadow(shadow, M.dark);
   const diag = diagnoseMisses(M, light, loops, runs, shadow, s);
+  // capped walls whose shortfall nothing made up (inner walls off, or none fit)
+  if (diag.counts.capped > 20) {
+    warnings.push(`${diag.counts.capped} px of black left unshaded where walls are capped at the max height`);
+  }
   diag.groups = diag.groups.slice(0, 60);
 
   let total = 0, maxWall = 0, nTabs = 0, bad = 0;

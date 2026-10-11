@@ -23,7 +23,8 @@
 
 import { LEVEL, sampleField, shadowDir } from './shadowHeight.js';
 import { renderShadow } from './shadowRender.js';
-import { wallAlong } from './innerWalls.js';
+import { wallAlong, innerOverlap } from './innerWalls.js';
+import { pointGrid } from './geometry.js';
 
 /** The grid: each line as {pts:[[x, y]...], next(x, y) -> distance along the ray to the next line}. */
 function gridLines(M, light, s, ov, step) {
@@ -50,9 +51,12 @@ function gridLines(M, light, s, ov, step) {
     // global anchor: the first circle 1 mm out (inside the plan) or at the plan's nearest point
     const cx = Math.min(W, Math.max(0, light.x)), cy = Math.min(H, Math.max(0, light.y));
     let r = Math.max(1, Math.hypot(cx - light.x, cy - light.y));
+    // near the light the circles crowd (r Lz / (Lz - maxH) - overlap barely
+    // exceeds r): step out at least a pixel or two there -- closer than the
+    // no-shading spacing, which only adds walls, never gaps
+    const minStep = Math.max(1, 2 * M.dpx);
     while (r <= far) {
-      const rn = grow(r);
-      if (!(rn > r + 0.5)) break;
+      const rn = Math.max(grow(r), r + minStep);
       const n = Math.max(16, Math.ceil((2 * Math.PI * r) / step));
       const pts = [];
       for (let i = 0; i < n; i++) {
@@ -76,7 +80,7 @@ function gridLines(M, light, s, ov, step) {
  */
 export function gridWalls(M, light, runs, s, maxLen = Infinity) {
   const { w, h, dpx } = M;
-  const ov = s.stepOverlapMm > 0 ? Math.max(0.5, s.stepOverlapMm) : 0.5;
+  const ov = innerOverlap(s);
   // the deficit: shaded at needed heights, not at capped ones
   const full = renderShadow(runs.map((r) => ({ xs: r.xs, ys: r.ys, h: r.need || r.h })), light, M);
   const capped = renderShadow(runs, light, M);
@@ -92,19 +96,10 @@ export function gridWalls(M, light, runs, s, maxLen = Infinity) {
   // boundary walls to keep clear of: closer than the metal plus its clearance
   // they would collide. (A grid line can fall anywhere behind a boundary wall,
   // so skipping one leaves at most a sliver of clear - overlap unshaded.)
-  const clear = s.wallT + s.slotClear, cell = Math.max(1, clear);
-  const near = new Map();
-  for (const r of runs) for (let m = 0; m < r.xs.length; m++) {
-    const k = `${Math.floor(r.xs[m] / cell)},${Math.floor(r.ys[m] / cell)}`;
-    (near.get(k) || near.set(k, []).get(k)).push([r.xs[m], r.ys[m]]);
-  }
-  const crowded = (x, y) => {
-    const cx = Math.floor(x / cell), cy = Math.floor(y / cell);
-    for (let i = cx - 1; i <= cx + 1; i++) for (let j = cy - 1; j <= cy + 1; j++) {
-      for (const [px, py] of near.get(`${i},${j}`) || []) if (Math.hypot(px - x, py - y) < clear) return true;
-    }
-    return false;
-  };
+  const clear = s.wallT + s.slotClear;
+  const near = pointGrid(Math.max(1, clear));
+  for (const r of runs) for (let m = 0; m < r.xs.length; m++) near.add(r.xs[m], r.ys[m], true);
+  const crowded = (x, y) => near.nearest(x, y, clear) !== null;
 
   const step = Math.min(0.5, dpx);
   const out = [];
@@ -125,8 +120,8 @@ export function gridWalls(M, light, runs, s, maxLen = Infinity) {
       }
     }
     // marked stretches -> paths (a circle's stretch may wrap round its start)
-    let start = 0;
-    if (line.closed) { start = mark.indexOf(0); if (start < 0) start = 0; }
+    let start = 0, whole = false;
+    if (line.closed) { start = mark.indexOf(0); if (start < 0) { start = 0; whole = true; } }
     let cur = [];
     const flush = () => {
       if (cur.length >= 2) out.push(...wallAlong(M, light, { xs: cur.map((p) => p[0]), ys: cur.map((p) => p[1]) }, s, 1, maxLen).map((r) => ({ ...r, grid: true })));
@@ -136,6 +131,7 @@ export function gridWalls(M, light, runs, s, maxLen = Infinity) {
       const i = (start + k) % n;
       if (mark[i]) cur.push(line.pts[i]); else flush();
     }
+    if (whole) cur.push(line.pts[0]);   // marked all the way round: close the circle
     flush();
   }
   return out;

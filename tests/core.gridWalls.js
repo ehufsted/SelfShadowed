@@ -48,6 +48,21 @@ export function run() {
   check('...their radii grow by Lz / (Lz - maxH), less the overlap, from one to the next', distinct.length >= 2 && ratioOk);
   check('...and they shade the square', kp.score.iou > 0.95, `IoU ${num(kp.score.iou)}`);
 
+  // a light right over the plan (over a white hole in a black ring): the
+  // circles near the light barely advance; they used to stop the grid dead
+  const ringM = maskOf(100, 100, 1, (x, y) => { const r = Math.hypot(x - 50, y - 50); return r >= 15 && r < 45; });
+  const kr = kit(ringM, { ...s, lightType: 'point', lightX: 50, lightY: 50, lightZ: 100, maxH: 20 });
+  check('point light over the plan: grid circles start near the light and still reach the black', kr.runs.some((r) => r.grid) && kr.score.iou > 0.9,
+    `${kr.runs.filter((r) => r.grid).length} grid walls, IoU ${num(kr.score.iou)}`);
+
+  // grid walls longer than the stock are split, and each split carries its join both ways
+  const ks = kit(band, { ...s, maxStripMm: 18, sheetW: 1000 });
+  const gs = ks.runs.filter((r) => r.grid);
+  const joined = gs.filter((r) => r.joinEnd).every((r) => gs.some((q) => q.joinStart === r.joinEnd));
+  check("split inner walls: every piece's end join is some piece's start join", gs.some((r) => r.joinEnd) && joined,
+    gs.map((r) => `${r.id}:J${r.joinStart}-J${r.joinEnd}`).join(' '));
+  check('...and the joins are not reported as colliding walls', ks.clashes.length === 0, `${ks.clashes.length} clash(es)`);
+
   // nothing capped, nothing to do
   const none = kit(band, { ...s, maxH: 1000 });
   check('with no wall capped, the grid adds no walls', !none.runs.some((r) => r.grid));

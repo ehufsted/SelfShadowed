@@ -16,7 +16,7 @@
 // An inner wall's lit side faces the light; like every wall it runs with that
 // side on its left (segments.js), so strip.js engraves its shadow face.
 
-import { makeRun, pointAt } from './geometry.js';
+import { makeRun, pointAt, splitCuts } from './geometry.js';
 import { LEVEL, sampleField, shadowDir, shadowFor, shadowLength, heightFor } from './shadowHeight.js';
 
 // Layers go on until no wall is capped, which is where they stop on their own:
@@ -24,6 +24,9 @@ import { LEVEL, sampleField, shadowDir, shadowFor, shadowLength, heightFor } fro
 // only so deep. (A fixed 4 left everything past the 4th layer unshaded in a
 // big black field under a low light.) This is only a safety net.
 export const MAX_LAYERS = 200;
+
+/** How far an inner wall's shadow overlaps the one in front of it, mm (both styles). */
+export const innerOverlap = (s) => Math.max(0.5, s.stepOverlapMm || 0);
 
 /** Douglas-Peucker on an open polyline, both ends kept. */
 export function simplifyOpen(xs, ys, tol) {
@@ -89,10 +92,12 @@ function inBlack(M, P) {
  *        directions and capped shadow lengths
  */
 function innerPaths(M, light, rays, s) {
-  const ov = s.stepOverlapMm > 0 ? Math.max(0.5, s.stepOverlapMm) : 0.5;
-  // the tip line, pulled back by the overlap
-  // (a ray whose capped shadow is no longer than the overlap makes no headway: skip it)
-  const tips = rays.filter((r) => r.tc - ov > M.dpx)
+  const ov = innerOverlap(s);
+  // the tip line, pulled back by the overlap. A ray whose tip would land closer
+  // to the wall in front than the metal plus its clearance would collide with
+  // it (and makes little headway anyway): skip it.
+  const clear = Math.max(M.dpx, s.wallT + s.slotClear);
+  const tips = rays.filter((r) => r.tc - ov > clear)
     .map((r) => ({ ...r, x: r.x + (r.tc - ov) * r.dx, y: r.y + (r.tc - ov) * r.dy, ox: r.x, oy: r.y }));
   const groups = [];
   let cur = [];
@@ -166,20 +171,14 @@ export function wallAlong(M, light, P, s, depth, maxLen) {
   if (d && ty * -d.dx + -tx * -d.dy < 0) { X = X.reverse(); Y = Y.reverse(); H = H.reverse(); }
   const whole = makeRun(X, Y);
   if (whole.L < s.minRunMm) return [];
-  // longer than the stock: equal pieces, cut at vertices (with room for
-  // the snap), each joined to the next (the caller numbers the joins)
-  let gMax = 0;
-  for (let k = 1; k < whole.s.length; k++) gMax = Math.max(gMax, whole.s[k] - whole.s[k - 1]);
-  const pieces = Math.max(1, Math.ceil(whole.L / Math.max(maxLen / 2, maxLen - gMax) - 1e-9));
-  let a0 = 0;
-  for (let p = 1; p <= pieces; p++) {
-    let b0 = X.length - 1;
-    if (p < pieces) { b0 = a0 + 1; while (b0 < X.length - 2 && whole.s[b0 + 1] <= (p * whole.L) / pieces) b0++; }
+  // longer than the stock: equal pieces, each joined to the next (the caller numbers the joins)
+  const cut = splitCuts(whole.s, maxLen);
+  for (let p = 0; p + 1 < cut.length; p++) {
+    const a0 = cut[p], b0 = cut[p + 1];
     out.push({
       ...makeRun(X.slice(a0, b0 + 1), Y.slice(a0, b0 + 1)), h: Float64Array.from(H.slice(a0, b0 + 1)),
-      inner: depth, loop: -1, joinStart: null, joinEnd: null, joinsNext: p < pieces,
+      inner: depth, loop: -1, joinStart: null, joinEnd: null, joinsNext: p + 2 < cut.length,
     });
-    a0 = b0;
   }
   return out;
 }

@@ -16,7 +16,7 @@
 // The prototype (shadows2.m) dropped only the longest zero stretch of each loop
 // and kept the rest as one strip; this drops every one.
 
-import { makeRun } from './geometry.js';
+import { makeRun, splitCuts } from './geometry.js';
 import { whiteSide } from './boundaries.js';
 import { maxStripLength } from './units.js';
 
@@ -102,19 +102,7 @@ export function buildStrips(M, loops, s) {
       const hs = idx.map((k) => hh[k]);
       // the height each point would need uncapped (grid inner walls fill the difference)
       const need = idx.map((k) => Math.max(hh[k], loop.rawH ? loop.rawH[k] : hh[k]));
-      // Cuts snap to the last vertex at or before each equal division of L, so
-      // a piece can run one segment past L / pieces: size pieces for that.
-      let gMax = 0;
-      for (let q = 1; q < cum.length; q++) gMax = Math.max(gMax, cum[q] - cum[q - 1]);
-      const pieces = Math.max(1, Math.ceil(L / Math.max(maxLen / 2, maxLen - gMax) - 1e-9));
-      const cut = [0];
-      for (let p = 1; p < pieces; p++) {
-        const want = (p * L) / pieces;
-        let q = cut[cut.length - 1] + 1;
-        while (q < cum.length - 2 && cum[q + 1] <= want) q++;
-        cut.push(q);
-      }
-      cut.push(idx.length - 1);
+      const cut = splitCuts(cum, maxLen), pieces = cut.length - 1;
       const loopJoin = closedLoop ? nextJoin++ : null;
       let prevJoin = loopJoin;
       for (let p = 0; p < pieces; p++) {

@@ -124,3 +124,53 @@ export function makeRun(xs, ys) {
   const s = cumLength(xs, ys);
   return { xs: Float64Array.from(xs), ys: Float64Array.from(ys), s, L: s[s.length - 1] || 0 };
 }
+
+/** A spatial hash of points {x, y, value}, for nearest-point queries (value of the nearest within r, or null). */
+export function pointGrid(cell) {
+  const map = new Map();
+  const key = (x, y) => `${Math.floor(x / cell)},${Math.floor(y / cell)}`;
+  return {
+    add(x, y, v) { const k = key(x, y); (map.get(k) || map.set(k, []).get(k)).push([x, y, v]); },
+    nearest(x, y, r) {
+      let best = null, bd = r;
+      const cx = Math.floor(x / cell), cy = Math.floor(y / cell), reach = Math.ceil(r / cell);
+      for (let i = cx - reach; i <= cx + reach; i++) for (let j = cy - reach; j <= cy + reach; j++) {
+        for (const p of map.get(`${i},${j}`) || []) {
+          const d = Math.hypot(p[0] - x, p[1] - y);
+          if (d <= bd) { bd = d; best = p[2]; }
+        }
+      }
+      return best;
+    },
+  };
+}
+
+/** Do segments a-b and c-d cross (properly or touching)? */
+export function segmentsCross(ax, ay, bx, by, cx, cy, dx, dy) {
+  const o = (px, py, qx, qy, rx, ry) => Math.sign((qx - px) * (ry - py) - (qy - py) * (rx - px));
+  const o1 = o(ax, ay, bx, by, cx, cy), o2 = o(ax, ay, bx, by, dx, dy);
+  const o3 = o(cx, cy, dx, dy, ax, ay), o4 = o(cx, cy, dx, dy, bx, by);
+  return o1 !== o2 && o3 !== o4;
+}
+
+/**
+ * Where to cut a polyline (cumulative arc lengths `cum`) into pieces no longer
+ * than maxLen: vertex indices [0, ..., n-1]. Each cut snaps to the last vertex
+ * at or before an equal division of the length, so a piece can run one
+ * segment past L / pieces: the count leaves room for that.
+ */
+export function splitCuts(cum, maxLen) {
+  const n = cum.length, L = cum[n - 1];
+  let gMax = 0;
+  for (let q = 1; q < n; q++) gMax = Math.max(gMax, cum[q] - cum[q - 1]);
+  const pieces = Math.max(1, Math.ceil(L / Math.max(maxLen / 2, maxLen - gMax) - 1e-9));
+  const cut = [0];
+  for (let p = 1; p < pieces; p++) {
+    const want = (p * L) / pieces;
+    let q = cut[cut.length - 1] + 1;
+    while (q < n - 2 && cum[q + 1] <= want) q++;
+    cut.push(q);
+  }
+  cut.push(n - 1);
+  return cut;
+}

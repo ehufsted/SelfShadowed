@@ -69,15 +69,27 @@ export function defaultFilters() {
   };
 }
 
-/** The enabled filters, in chain order, each with its params (defaults filled in). */
+/**
+ * Filter settings made whole, over the defaults: unknown ids dropped, new
+ * filters appended to the order (off), every param filled in. The one place
+ * this is done -- settings, saved settings and the chain all go through it.
+ */
+export function normalizeFilters(f = {}) {
+  const d = defaultFilters();
+  const order = (f.order || []).filter((id) => filterById(id));
+  for (const id of d.order) if (!order.includes(id)) order.push(id);
+  return {
+    order,
+    on: Object.fromEntries(d.order.map((id) => [id, !!(f.on && f.on[id])])),
+    params: Object.fromEntries(d.order.map((id) => [id, { ...d.params[id], ...(f.params && f.params[id]) }])),
+  };
+}
+
+/** The enabled filters, in chain order, each with its params. */
 export function chainOf(filters) {
   if (!filters) return [];
-  const order = (filters.order || []).filter((id) => filterById(id));
-  for (const f of FILTERS) if (!order.includes(f.id)) order.push(f.id);
-  return order.filter((id) => filters.on && filters.on[id]).map((id) => {
-    const f = filterById(id);
-    return { f, p: { ...Object.fromEntries(f.params.map((q) => [q.key, q.def])), ...(filters.params && filters.params[id]) } };
-  });
+  const n = normalizeFilters(filters);
+  return n.order.filter((id) => n.on[id]).map((id) => ({ f: filterById(id), p: n.params[id] }));
 }
 
 /**
