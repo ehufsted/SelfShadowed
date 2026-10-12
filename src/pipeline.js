@@ -23,7 +23,8 @@ import { diagnoseMisses } from './core/diagnose.js';
 import { wallClashes } from './core/clearance.js';
 import { innerWalls } from './core/innerWalls.js';
 import { gridWalls } from './core/gridWalls.js';
-import { screenWalls, toneScore } from './core/screen.js';
+import { screenWalls, toneScore, darknessSampler } from './core/screen.js';
+import { perforateWall, projectOpening } from './core/perforate.js';
 
 /** The settings computeGeometry depends on; anything else only needs buildKit. */
 export const GEOMETRY_KEYS = [
@@ -135,6 +136,21 @@ export function buildKit(geom, settings, onProgress = () => {}) {
       `${c.d.toFixed(2)} mm apart near (${c.x.toFixed(0)}, ${c.y.toFixed(0)}) mm; they need ${(s.wallT + s.slotClear).toFixed(2)})`);
   }
 
+  // perforations: holes for tone inside the walls' shadows (perforate.js); the
+  // tone comes from one function, so another source (posterized levels) can
+  // feed it instead of the image's gray
+  const perforated = !lines && s.perforate !== 'off';
+  if (perforated) {
+    onProgress('perforations');
+    const { sample } = darknessSampler(M, s);
+    runs.forEach((run, i) => {
+      const { cut, open } = perforateWall(light, run, flats[i], s, sample);
+      flats[i].holes = cut;
+      run.openings = open.map((P) => projectOpening(light, run, P));
+      run.holes = cut.length;
+    });
+  }
+
   onProgress('ground');
   const ground = buildGround(M, runs, s);
   warnings.push(...ground.warnings);
@@ -155,6 +171,7 @@ export function buildKit(geom, settings, onProgress = () => {}) {
       const dx = p.x - f.bbox.x0, dy = p.y - f.bbox.y0;
       const mv = (P) => ({ xs: P.xs.map((x) => x + dx), ys: P.ys.map((y) => y + dy) });
       sheet.outlines.push(mv(f.cut));
+      if (f.holes) sheet.inner.push(...f.holes.map(mv));
       sheet.engrave.push(...f.engrave.map(mv));
       sheet.places.push({ id: p.id, dx, dy });
       runById.get(p.id).sheet = sheets.length;
@@ -169,9 +186,16 @@ export function buildKit(geom, settings, onProgress = () => {}) {
   onProgress('shadow check');
   const shadow = renderShadow(runs, light, M);
   let score, diag, seen = null;
-  if (lines) {
-    // a screen is judged by its averaged tone, not by black-for-black (screen.js)
-    const t = toneScore(M, shadow, s);
+  if (lines || perforated) {
+    // a screen, or perforated walls, are judged by their averaged tone, not
+    // black-for-black (screen.js). Perforated: the target is the image's
+    // darkness inside the black, white outside it.
+    let target = null;
+    if (perforated) {
+      target = darknessSampler(M, s).d.slice();
+      for (let i = 0; i < target.length; i++) if (!M.dark[i]) target[i] = 0;
+    }
+    const t = toneScore(M, shadow, s, target, lines ? s.screenMm : Math.max(s.holeMm + s.perfWebMm, s.perfPitchMm) * 2);
     score = { iou: NaN, missed: NaN, extra: NaN, toneErr: t.toneErr, toneBias: t.toneBias };
     seen = t.seen;
     diag = { kinds: new Uint8Array(M.w * M.h), counts: {}, groups: [] };
@@ -203,10 +227,11 @@ export function buildKit(geom, settings, onProgress = () => {}) {
     dark: M.dark,
     gray: M.gray,   // the filtered gray image the threshold read (undefined for test masks)
     loops: loops.map((l) => ({ xs: l.xs, ys: l.ys, h: l.h, border: l.border })),
-    light, runs, flats, sheets, shadow, score, diag, clashes, warnings, toneMode: s.toneMode, seen,
+    light, runs, flats, sheets, shadow, score, diag, clashes, warnings, toneMode: perforated ? 'perforated' : s.toneMode, seen,
     stats: {
       strips: runs.length, lengthMm: total, maxWallMm: maxWall, tabs: nTabs, badTabs: bad,
       sheets: sheets.length, corners: runs.reduce((a, r) => a + r.corners.length, 0),
+      holes: runs.reduce((a, r) => a + (r.holes || 0), 0),
     },
   };
 }

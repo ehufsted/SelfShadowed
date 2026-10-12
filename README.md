@@ -59,6 +59,40 @@ the threshold against.
     blurred to the screen's scale (as the eye averages lines into gray), and their mean
     difference. *Tone bias* is whether the screen comes out darker (+) or lighter (−) overall.
 
+### Perforations
+
+With **Black & white**, *Perforations* cut holes in the walls, so their shadows carry the
+image's tones instead of solid black.
+
+A wall works like a projector. Each point on its face lands at one point in its shadow:
+along the wall maps across the shadow, and up the wall maps out from its foot. So each hole
+is laid out where it will land, for the tone there, then mapped back onto the wall. Its
+height is squashed by the shadow's stretch so it lands round.
+
+There are three styles:
+
+- **Stipple:** one hole size, more holes where the image is lighter.
+- **Grid:** one rounded-square hole per cell, sized to the tone.
+- **Slots:** vertical slots in columns, each as wide as its tone needs, with a bridge every
+  *Slot length*.
+
+The holes are sized and placed with the metal in mind:
+
+- **Metal thickness:** each cut is enlarged for the metal's thickness at that hole's light
+  angle (light crosses a 0.5 mm plate at a slant), so the opening the light sees is the one
+  intended.
+- **Strength:** holes keep a *Min web* between them, and stay out of the solid bands along
+  the floor line and top edge, a deeper band over each tab, the bends, the strip ends and
+  the engraving.
+
+**How light it can go:** holes with a web between them can only open so much of the wall.
+At the defaults, stipple opens at most about 35% (so it renders tones darker than about
+65%), and grid about 54%. Lighter tones saturate at that.
+
+The shadow check casts each wall's shadow minus the light through its holes, and the footer
+shows the tone error against the image's tones inside the black. (The 3D view doesn't show
+the holes yet.)
+
 ## The light
 
 - **Point** (a lamp): its position in mm from the image's top-left corner, plus its height

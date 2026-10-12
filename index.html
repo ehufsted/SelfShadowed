@@ -169,6 +169,20 @@
       <div class="row" data-tone="lines"><label for="screenMm">Screen pitch</label><input id="screenMm" type="number" step="0.5" min="1"><span class="unit">mm</span></div>
       <div class="row" data-tone="lines"><label for="screenMinMm">Thinnest line</label><input id="screenMinMm" type="number" step="0.1" min="0.1"><span class="unit">mm</span></div>
       <div class="row" data-tone="lines"><label for="toneGamma">Tone gamma</label><input id="toneGamma" type="number" step="0.1" min="0.2"></div>
+      <div class="row" data-tone="threshold"><label for="perforate">Perforations</label>
+        <select id="perforate" title="holes in the walls let light into their shadows, for tone">
+          <option value="off">None (solid black)</option>
+          <option value="stipple">Stipple (one hole size)</option>
+          <option value="grid">Grid (hole size by tone)</option>
+          <option value="slots">Slots (vertical)</option>
+        </select></div>
+      <div class="row" data-perf="stipple"><label for="holeMm">Hole size</label><input id="holeMm" type="number" step="0.1" min="0.3"><span class="unit">mm</span></div>
+      <div class="row" data-perf="grid slots"><label for="perfPitchMm">Cell pitch</label><input id="perfPitchMm" type="number" step="0.1" min="0.5"><span class="unit">mm</span></div>
+      <div class="row" data-perf="slots"><label for="slotLenMm">Slot length</label><input id="slotLenMm" type="number" step="0.5" min="0.5"><span class="unit">mm</span></div>
+      <div class="row" data-perf="stipple grid slots"><label for="perfWebMm">Min web</label><input id="perfWebMm" type="number" step="0.1" min="0.1"><span class="unit">mm</span></div>
+      <div class="row" data-perf="stipple grid slots"><label for="perfMinHoleMm">Smallest hole</label><input id="perfMinHoleMm" type="number" step="0.1" min="0.1"><span class="unit">mm</span></div>
+      <div class="row" data-perf="stipple grid slots"><label for="perfBandMm">Solid bands</label><input id="perfBandMm" type="number" step="0.5" min="0"><span class="unit">mm</span></div>
+      <p class="hint" data-perf="stipple grid slots">Holes in each wall let light into its shadow, so the black carries the image's tones. Each hole is laid out where it will land on the floor, squashed on the wall so it lands round, and enlarged for the metal's thickness. Solid bands stay along the floor line and top edge, and over the tabs, bends and labels.</p>
       <p class="hint" data-tone="lines">Walls across the light, one every pitch; each shades the band behind it in proportion to the image's gray there, so dark areas get thick shadow lines and light ones thin (none where white). Replaces the black-and-white walls.</p>
     </div>
   </details>
@@ -306,6 +320,7 @@
   <span>length <b id="sLength">–</b></span>
   <span>tallest <b id="sMaxH">–</b></span>
   <span>tabs <b id="sTabs">–</b></span>
+  <span id="sHolesBox" hidden>holes <b id="sHoles">–</b></span>
   <span>sheets <b id="sSheets">–</b></span>
   <span id="status">loading…</span>
 </footer>

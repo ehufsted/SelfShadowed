@@ -18,8 +18,11 @@
 
 import { shadowDir, shadowFor } from './shadowHeight.js';
 
-/** Fill a convex polygon (mm) into mask at pixel centers. */
-function fillConvex(mask, w, h, dpx, xs, ys) {
+/**
+ * Fill a convex polygon (mm) into mask at pixel centers, with `value`. Indices
+ * that change from 0 are pushed onto `touched` when given.
+ */
+function fillConvex(mask, w, h, dpx, xs, ys, value = 1, touched = null) {
   let y0 = Infinity, y1 = -Infinity;
   for (const y of ys) { y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
   const j0 = Math.max(0, Math.ceil(y0 / dpx - 0.5)), j1 = Math.min(h - 1, Math.floor(y1 / dpx - 0.5));
@@ -38,7 +41,11 @@ function fillConvex(mask, w, h, dpx, xs, ys) {
     }
     if (!(b >= a)) continue;
     const i0 = Math.max(0, Math.ceil(a / dpx - 0.5)), i1 = Math.min(w - 1, Math.floor(b / dpx - 0.5));
-    for (let i = i0; i <= i1; i++) mask[j * w + i] = 1;
+    for (let i = i0; i <= i1; i++) {
+      const q = j * w + i;
+      if (touched && !mask[q] && value) touched.push(q);
+      mask[q] = value;
+    }
   }
 }
 
@@ -61,15 +68,25 @@ export function renderShadow(walls, light, grid) {
   const { w, h, dpx } = grid;
   const far = 4 * Math.hypot(grid.W, grid.H);
   const mask = new Uint8Array(w * h);
+  let scratch = null;
   for (const run of walls) {
     const n = run.xs.length;
+    // a perforated wall: its own shadow first, its openings cleared from it,
+    // and only then into the floor's (another wall may still block that light)
+    const holes = run.openings && run.openings.length ? run.openings : null;
+    const target = holes ? (scratch || (scratch = new Uint8Array(w * h))) : mask;
+    const touched = holes ? [] : null;
     let prev = topShadow(light, run.xs[0], run.ys[0], run.h[0], far);
     for (let i = 0; i + 1 < n; i++) {
       const next = topShadow(light, run.xs[i + 1], run.ys[i + 1], run.h[i + 1], far);
-      fillConvex(mask, w, h, dpx,
+      fillConvex(target, w, h, dpx,
         [run.xs[i], run.xs[i + 1], next[0], prev[0]],
-        [run.ys[i], run.ys[i + 1], next[1], prev[1]]);
+        [run.ys[i], run.ys[i + 1], next[1], prev[1]], 1, touched);
       prev = next;
+    }
+    if (holes) {
+      for (const P of holes) fillConvex(scratch, w, h, dpx, P.xs, P.ys, 0);
+      for (const q of touched) { if (scratch[q]) mask[q] = 1; scratch[q] = 0; }
     }
   }
   return mask;

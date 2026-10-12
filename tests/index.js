@@ -17,6 +17,7 @@ import * as clearance from './core.clearance.js';
 import * as innerWalls from './core.innerWalls.js';
 import * as gridWalls from './core.gridWalls.js';
 import * as screen from './core.screen.js';
+import * as perforate from './core.perforate.js';
 import * as pipeline from './pipeline.js';
 
 export const SECTIONS = [
@@ -35,6 +36,7 @@ export const SECTIONS = [
   ['core.innerWalls', innerWalls],
   ['core.gridWalls', gridWalls],
   ['core.screen', screen],
+  ['core.perforate', perforate],
   ['pipeline', pipeline],
 ];
 
