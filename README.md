@@ -61,37 +61,27 @@ the threshold against.
 
 ### Perforations
 
-With **Black & white**, *Perforations* cut holes in the walls, so their shadows carry the
-image's tones instead of solid black.
+With **Black & white**, *Perforations → Slots* cut vertical slots in the walls, so their
+shadows carry the image's tones instead of solid black, as stripes running away from each
+wall.
 
 A wall works like a projector. Each point on its face lands at one point in its shadow:
-along the wall maps across the shadow, and up the wall maps out from its foot. So each hole
-is laid out where it will land, for the tone there, then mapped back onto the wall. Its
-height is squashed by the shadow's stretch so it lands round.
+along the wall maps across the shadow, and up the wall maps out from its foot. So each slot
+column, every *Slot pitch* along the wall, is cut into segments *Slot length* long as they
+land on the floor, bridged by the min web. Each segment is as wide as the tone along its
+strip of floor needs.
 
-There are three styles:
+The slots are sized and placed with the metal in mind:
 
-- **Stipple:** one hole size, more holes where the image is lighter.
-- **Grid:** one rounded-square hole per cell, sized to the tone.
-- **Slots:** vertical slots in columns, each as wide as its tone needs, with a bridge every
-  *Slot length*.
-
-The holes are sized and placed with the metal in mind:
-
-- **Metal thickness:** each cut is enlarged for the metal's thickness at that hole's light
-  angle (light crosses a 0.5 mm plate at a slant), so the opening the light sees is the one
-  intended.
-- **Strength:** holes keep a *Min web* between them, and stay out of the solid bands along
+- **Metal thickness:** each cut is enlarged for the metal's thickness at its light angle, so
+  the opening the light sees is the one intended.
+- **Strength:** slots keep a *Min web* between them, and stay out of the solid bands along
   the floor line and top edge, a deeper band over each tab, the bends, the strip ends and
   the engraving.
 
-**How light it can go:** holes with a web between them can only open so much of the wall.
-At the defaults, stipple opens at most about 35% (so it renders tones darker than about
-65%), and grid about 54%. Lighter tones saturate at that.
-
-The shadow check casts each wall's shadow minus the light through its holes, and the footer
+The shadow check casts each wall's shadow minus the light through its slots, and the footer
 shows the tone error against the image's tones inside the black. (The 3D view doesn't show
-the holes yet.)
+the slots yet.)
 
 ## The light
 

@@ -195,7 +195,7 @@ export function buildKit(geom, settings, onProgress = () => {}) {
       target = darknessSampler(M, s).d.slice();
       for (let i = 0; i < target.length; i++) if (!M.dark[i]) target[i] = 0;
     }
-    const t = toneScore(M, shadow, s, target, lines ? s.screenMm : Math.max(s.holeMm + s.perfWebMm, s.perfPitchMm) * 2);
+    const t = toneScore(M, shadow, s, target, lines ? s.screenMm : 2 * s.perfPitchMm);
     score = { iou: NaN, missed: NaN, extra: NaN, toneErr: t.toneErr, toneBias: t.toneBias };
     seen = t.seen;
     diag = { kinds: new Uint8Array(M.w * M.h), counts: {}, groups: [] };

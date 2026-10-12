@@ -31,9 +31,8 @@ export const DEFAULTS = {
   screenMm: 6,         // line screen pitch: the gap between walls
   screenMinMm: 0.5,    // thinnest shadow line worth a wall
   toneGamma: 1,        // darkness = (1 - gray)^gamma
-  perforate: 'off',    // holes in the walls for tone in their shadows: 'off' | 'stipple' | 'grid' | 'slots'
-  holeMm: 1.2,         // stipple: the one hole size (as it lands on the floor)
-  perfPitchMm: 2.5,    // grid and slots: the cell pitch
+  perforate: 'off',    // slots in the walls for tone in their shadows: 'off' | 'slots'
+  perfPitchMm: 2.5,    // slots: the column pitch
   perfWebMm: 0.6,      // metal kept between holes
   perfMinHoleMm: 0.6,  // smallest hole worth cutting
   perfBandMm: 1.5,     // solid metal along the floor line and the top edge
@@ -93,7 +92,7 @@ export function withDefaults(settings = {}) {
   if (settings.innerWalls === false) s.innerStyle = 'off';
   if (!['off', 'traced', 'grid'].includes(s.innerStyle)) s.innerStyle = 'traced';
   if (!['threshold', 'lines'].includes(s.toneMode)) s.toneMode = 'threshold';
-  if (!['off', 'stipple', 'grid', 'slots'].includes(s.perforate)) s.perforate = 'off';
+  if (!['off', 'slots'].includes(s.perforate)) s.perforate = 'off';
   if (!(s.widthMm > 0)) throw new Error('the plan width must be positive');
   if (s.lightType === 'point' && !(s.lightZ > 0)) throw new Error('the light must be above the ground');
   if (s.lightType === 'dir' && !(s.lightElev > 0 && s.lightElev < 90)) throw new Error('the light elevation must be between 0 and 90 degrees');
