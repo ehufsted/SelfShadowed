@@ -46,7 +46,7 @@ export const DEFAULTS = {
                        //   'traced' follow each short shadow's tip, 'grid' perpendicular
                        //   to the light at no-shading spacing, 'off'
   innerSimplifyMm: 2,  // how far a traced inner wall may stray from the tip line, to run straighter
-  stepOverlapMm: 0.5,  // at a height step, the taller side carries on this far (see refineSteps)
+  stepOverlapMm: 0.5,  // at a height step, the taller side carries on until its extra shade is this wide (refineSteps)
   minRunMm: 8,         // shorter walls are left out (8 fits one tab)
   bridgeGapMm: 2,      // gaps in a wall shorter than this are filled at minH
   frameWalls: false,   // walls along the image edge, where black touches it

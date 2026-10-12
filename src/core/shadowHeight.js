@@ -143,8 +143,12 @@ export function boundaryHeights(M, light, xs, ys, darkNormals = null) {
  * wall beyond the grazed hole ends at a traced point a fraction of a pixel off
  * that field's edge. Between those two rays is a hairline strip neither wall
  * shades, which runs as far as the long shadow does (dotted lines of missed
- * black). So the long side is carried `overlapMm` past the step, over the
- * short side, casting its long shadow a little across the hole's tip. Only
+ * black). So the long side is carried past the step, over the short side,
+ * casting its long shadow a little across the hole's tip -- until the strip it
+ * adds is `overlapMm` WIDE, measured across the rays (not along the wall: near
+ * a grazing angle a millimeter along the wall is almost nothing across the
+ * rays, and far from one it is a full millimeter of extra shade, all the way out
+ * along the long shadow; under a low light that shade lands on white). Only
  * where both sides cast a shadow: a step down to zero is where a wall really
  * ends, and carrying that on would throw its shadow across white.
  *
@@ -200,11 +204,14 @@ function overlapSteps(R, light, overlapMm) {
     if (!(Math.min(R.t[k], R.t[k1]) > 0)) continue;
     const long = R.t[k] > R.t[k1] ? k : k1, dir = long === k ? 1 : -1;
     const tl = R.t[long];
-    let dist = 0, prev = long, last = long;
+    let across = 0, along = 0, prev = long, last = long;
     for (let q = at(long + dir); q !== long; q = at(q + dir)) {
-      dist += Math.hypot(R.xs[q] - R.xs[prev], R.ys[q] - R.ys[prev]);
-      if (dist > overlapMm + 1e-9 || !(R.t[q] > 0) || R.t[q] >= tl) break;
       const d = shadowDir(light, R.xs[q], R.ys[q]);
+      const ex = R.xs[q] - R.xs[prev], ey = R.ys[q] - R.ys[prev];
+      across += d ? Math.abs(ex * d.dy - ey * d.dx) : Math.hypot(ex, ey);
+      along += Math.hypot(ex, ey);
+      // (along the wall, never more than 10x: a wall almost along the rays)
+      if (across > overlapMm + 1e-9 || along > 10 * overlapMm || !(R.t[q] > 0) || R.t[q] >= tl) break;
       R.t[q] = tl;
       R.h[q] = d ? heightFor(light, d.r, tl) : 0;
       prev = q; last = q;

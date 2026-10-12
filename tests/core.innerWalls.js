@@ -83,6 +83,16 @@ export function run() {
   check('...and any miss left at a wall held at max height reads as capped, not too low', kf.diag.counts.short <= kf.diag.counts.capped || kf.diag.counts.short < 20,
     JSON.stringify(kf.diag.counts));
 
+  // the reported case: a low point light (30 mm up) and a big step overlap
+  // threw long shadows across the white between the star's points. The
+  // overlap is a width across the rays; at the default it stays out of the white.
+  const low = { lightType: 'point', lightX: 80, lightY: -1, lightZ: 30, minH: 0.5, maxH: 20, smoothMm: 0, minRunMm: 3, bridgeGapMm: 5.5, maxStripMm: 200, frameWalls: true, innerStyle: 'grid' };
+  const lowBig = runPipeline(generateSample('star'), { ...low, stepOverlapMm: 3.75 });
+  const lowDef = runPipeline(generateSample('star'), { ...low, stepOverlapMm: 0.5 });
+  check('a low light: at the default step overlap, under 1% extra shade on white (a big overlap shows as blue)',
+    lowDef.score.extra < 0.01 && lowBig.score.extra > lowDef.score.extra,
+    `extra ${num(100 * lowDef.score.extra, 1)}% at 0.5 mm, ${num(100 * lowBig.score.extra, 1)}% at 3.75 mm; IoU ${num(lowDef.score.iou)}`);
+
   const P = simplifyOpen([0, 1, 2, 3, 4], [0, 0.1, 0, -0.1, 0], 0.5);
   check('open simplification keeps both ends', P.xs.length === 2 && P.xs[0] === 0 && P.xs[1] === 4);
 }
