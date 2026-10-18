@@ -26,7 +26,7 @@ import { LEVEL, sampleField, shadowDir, shadowFor, shadowLength, heightFor } fro
 export const MAX_LAYERS = 200;
 
 /** How far an inner wall's shadow overlaps the one in front of it, mm (both styles). */
-export const innerOverlap = (s) => Math.max(0.5, s.stepOverlapMm || 0);
+export const innerOverlap = (s) => Math.max(0.5, s.innerOverlapMm || 0);
 
 /** Douglas-Peucker on an open polyline, both ends kept. */
 export function simplifyOpen(xs, ys, tol) {

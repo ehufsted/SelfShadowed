@@ -127,7 +127,8 @@ step repeats, up to 4 layers.
 
 The path is free. It only has to meet every ray of the capped stretch farther along than
 the boundary but no farther than the tip (or a gap opens), and stay in the black. So the tip
-line is pulled back by the overlap and simplified. The simplified path is then moved back
+line is pulled back by `innerOverlapMm` (default 0.5, `core/innerWalls.js`'s `innerOverlap`;
+separate from `stepOverlapMm` above) and simplified. The simplified path is then moved back
 toward the light by its worst overshoot past the tip. It is accepted only if every ray
 meets it in range and every point of it is black; otherwise the tolerance is halved and it
 is tried again.

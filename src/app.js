@@ -149,7 +149,7 @@ function writeControls() {
 }
 function showLightRows() {
   for (const el of document.querySelectorAll('[data-light]')) el.hidden = el.dataset.light !== state.settings.lightType;
-  for (const el of document.querySelectorAll('[data-inner]')) el.hidden = el.dataset.inner !== state.settings.innerStyle;
+  for (const el of document.querySelectorAll('[data-inner]')) el.hidden = !el.dataset.inner.split(' ').includes(state.settings.innerStyle);
   for (const el of document.querySelectorAll('[data-tone]')) el.hidden = el.dataset.tone !== state.settings.toneMode;
   const perf = state.settings.toneMode === 'threshold' ? state.settings.perforate : 'off';
   for (const el of document.querySelectorAll('[data-perf]')) el.hidden = !el.dataset.perf.split(' ').includes(perf);

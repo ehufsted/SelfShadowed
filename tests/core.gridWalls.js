@@ -14,7 +14,7 @@ export function run() {
 
   // lit end-on from the left: lines x = k S, S = maxH / tan(elev) - overlap
   const band = maskOf(120, 50, 1, (x, y) => x >= 20 && x < 90 && y >= 10 && y < 40);
-  const s = { ...plain, lightType: 'dir', lightAz: 270, lightElev: 35, maxH: 15, minH: 1, innerStyle: 'grid', stepOverlapMm: 0.5 };
+  const s = { ...plain, lightType: 'dir', lightAz: 270, lightElev: 35, maxH: 15, minH: 1, innerStyle: 'grid', innerOverlapMm: 0.5 };
   const S = 15 / Math.tan((35 * Math.PI) / 180) - 0.5;
   const k = kit(band, s);
   const grid = k.runs.filter((r) => r.grid);

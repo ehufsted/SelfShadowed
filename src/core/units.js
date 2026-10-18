@@ -47,6 +47,7 @@ export const DEFAULTS = {
                        //   to the light at no-shading spacing, 'off'
   innerSimplifyMm: 2,  // how far a traced inner wall may stray from the tip line, to run straighter
   stepOverlapMm: 0.5,  // at a height step, the taller side carries on until its extra shade is this wide (refineSteps)
+  innerOverlapMm: 0.5, // how far an inner/grid wall overlaps the one in front of it (innerWalls, gridWalls)
   minRunMm: 8,         // shorter walls are left out (8 fits one tab)
   bridgeGapMm: 2,      // gaps in a wall shorter than this are filled at minH
   frameWalls: false,   // walls along the image edge, where black touches it
