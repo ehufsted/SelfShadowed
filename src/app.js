@@ -44,7 +44,7 @@ const state = {
   xf: null,           // the current view's transform, for hit tests
   rulers: loadUi().rulers === true,
   missSel: null,      // index of the selected miss group
-  sensTol: { mm: loadUi().sensTolMm || 5, deg: loadUi().sensTolDeg || 2 },   // light sensitivity sweep
+  sensTol: { mm: loadUi().sensTolMm ?? 5, deg: loadUi().sensTolDeg ?? 2 },   // light sensitivity sweep (0 is a valid tolerance)
 };
 
 function loadSettings() {
@@ -342,6 +342,7 @@ function buildSheetPick() {
 }
 
 const canvas = $('canvas'), stage = $('stage');
+const NARROW = matchMedia('(max-width: 760px)');   // as index.html's stacked layout
 
 function sizeCanvas(w, h) {
   const dpr = window.devicePixelRatio || 1;
@@ -363,6 +364,12 @@ const HINTS = {
   sheets: 'Green: engrave · blue: slots · red: outlines',
   sensitivity: 'Average shading over a sweep of lights near this one (see the tolerance, left): white/black where every light in the sweep agrees, orange where it depends on exactly where the real light ends up',
 };
+// a phone or tablet: the same edits, by the gestures the pointer handlers take
+if (matchMedia('(pointer: coarse)').matches) Object.assign(HINTS, {
+  plan: 'Drag a tab along its wall · double-tap a wall to add one · long-press a tab to remove it · long-press elsewhere to move the light',
+  '3d': 'Drag to orbit · pinch to zoom',
+  strips: 'Each strip flat, as cut (engraved face up). Red under the floor line: too curved for a tab. Drag, double-tap and long-press tabs as in the plan.',
+});
 
 function paint() {
   $('planColor').hidden = state.view !== 'plan';
@@ -371,16 +378,23 @@ function paint() {
   $('rulersBox').hidden = state.view === '3d' || state.view === 'strips';
   const screenHints = {
     shadow: "The screen's shadow lines as they fall; the footer's tone error compares them, averaged at the screen's scale, with the image's gray",
-    plan: "The image's gray under the screen's walls · drag, double-click and right-click tabs as usual",
+    plan: "The image's gray under the screen's walls · edit tabs as usual",
   };
   const tm = state.result && state.result.toneMode;
   const perfHint = tm === 'perforated' && state.view === 'shadow'
     ? "The walls' shadows with the light their holes let through; the footer's tone error compares them, averaged, with the image's tones inside the black" : null;
   $('viewHint').textContent = perfHint || (tm === 'lines' && screenHints[state.view]) || HINTS[state.view];
   const res = state.result;
-  const sw = stage.clientWidth, sh = stage.clientHeight;
+  // stacked (phone) layout: views fit the stylesheet's stage height, read off
+  // #stageProbe, and the stage then hugs the drawing (below)
+  const narrow = NARROW.matches;
+  if (!narrow) stage.style.height = '';
+  const sw = stage.clientWidth, sh = narrow ? $('stageProbe').clientHeight : stage.clientHeight;
   canvas.classList.toggle('free', state.view === '3d');
-  if (!res) { const ctx = sizeCanvas(Math.max(10, sw - 28), Math.max(10, sh - 28)); ctx.clearRect(0, 0, sw, sh); return; }
+  if (!res) {
+    if (narrow) stage.style.height = `${sh}px`;
+    const ctx = sizeCanvas(Math.max(10, sw - 28), Math.max(10, sh - 28)); ctx.clearRect(0, 0, sw, sh); return;
+  }
   if (state.view === 'image') paintImage(res, sw, sh);
   else if (state.view === 'plan') paintPlan(res, sw, sh, false);
   else if (state.view === 'shadow') paintPlan(res, sw, sh, true);
@@ -388,6 +402,8 @@ function paint() {
   else if (state.view === 'strips') paintStrips(res, sw);
   else if (state.view === 'sensitivity') paintSensitivity(res, sw, sh);
   else paintSheet(res, sw, sh);
+  // 16 = the canvas's narrow-layout margins. The 3D view keeps the full height to orbit in.
+  if (narrow) stage.style.height = `${state.view === '3d' ? sh : canvas.offsetHeight + 16}px`;
 }
 
 /** Plan-to-screen transform that fits the plan into the stage. */
@@ -618,7 +634,9 @@ function paintImage(res, sw, sh) {
  * as built, cached on the result until the tolerance or light type changes.
  */
 function ensureSensitivity(res) {
-  const s = state.settings, tol = s.lightType === 'dir' ? state.sensTol.deg : state.sensTol.mm;
+  // the light these walls were built for, not the sidebar's: those can be
+  // ahead of the result while a rebuild is pending, or after one failed
+  const s = state.resultSettings, tol = s.lightType === 'dir' ? state.sensTol.deg : state.sensTol.mm;
   const key = `${s.lightType}:${tol}`;
   if (res._sens && res._sens.key === key) return res._sens.data;
   const grid = { ...res.plan, dark: res.dark };
@@ -853,24 +871,113 @@ function hitRun(px, py) {
   return null;
 }
 
-canvas.addEventListener('mousedown', (e) => {
-  if (e.button !== 0 || !state.result) return;
+// Mouse and touch both arrive as pointer events. A touch screen has no
+// shift, right button or wheel, so on it: long-press a tab to remove it,
+// long-press elsewhere on the plan to move the light, double-tap a wall to add
+// a tab, pinch to zoom the 3D view. The page has to stay scrollable with a
+// finger, so the canvas claims a touch (touchstart's preventDefault, below)
+// only in the 3D view or when it lands on a tab.
+const TAP_SLOP = 8, LONG_PRESS_MS = 500, DOUBLE_TAP_MS = 350;
+const fingers = new Map();   // pointerId -> [clientX, clientY] of each touch on the canvas
+let lastPointerType = 'mouse';
+let press = null;            // a touch not yet moved: {id, x, y, t, timer}
+let lastTap = null;          // {t, x, y}, for double-tap
+
+function moveLightTo(px, py) {
+  state.settings.lightX = Math.round((px - state.xf.ox) / state.xf.k);
+  state.settings.lightY = Math.round((py - state.xf.oy) / state.xf.k);
+  writeControls(); saveSettings(); scheduleRun(0);
+}
+function removeTab(hit) {
+  state.sel = null;
+  editTabs(hit.id, (us) => us.filter((_, i) => i !== hit.idx));
+}
+function addTabAt(px, py) {
+  const hit = hitRun(px, py);
+  if (hit) editTabs(hit.id, (us) => [...us, hit.u].sort((a, b) => a - b));
+}
+function canMoveLight() {
+  return state.view === 'plan' && state.settings.lightType === 'point' && state.xf;
+}
+function fingerSpread() {
+  const [a, b] = [...fingers.values()];
+  return Math.hypot(a[0] - b[0], a[1] - b[1]);
+}
+/** End a tab drag. A drag moves the tab in the shown result as it goes; this commits it as the edit. */
+function commitDrag() {
+  const d = state.drag;
+  state.drag = null;
+  if (!d || !d.moved) return;
+  const r = findRun(d.id);
+  // the dragged position is already in r.tabs; commit them all as the edit
+  const us = r.tabs.map((t) => t.u);
+  const moved = us[d.idx];
+  editTabs(d.id, () => us);
+  state.sel = { id: d.id, idx: us.slice().sort((a, b) => a - b).indexOf(moved) };
+}
+function cancelPress() {
+  if (press && press.timer) { clearTimeout(press.timer); press.timer = null; press.fire = null; }
+}
+
+canvas.addEventListener('touchstart', (e) => {
+  if (!state.result) return;
+  if (state.view === '3d') { e.preventDefault(); return; }
+  if (tabView() && e.touches.length === 1) {
+    const [px, py] = eventPos(e.touches[0]);
+    if (hitTab(px, py)) e.preventDefault();
+  }
+}, { passive: false });
+
+canvas.addEventListener('pointerdown', (e) => {
+  lastPointerType = e.pointerType;
+  const touch = e.pointerType === 'touch';
+  if ((!touch && e.button !== 0) || !state.result) return;
   const [px, py] = eventPos(e);
-  if (state.view === '3d') { state.orbit = { x: e.clientX, y: e.clientY, yaw: state.cam.yaw, pitch: state.cam.pitch }; return; }
-  if (state.view === 'plan' && e.shiftKey && state.settings.lightType === 'point' && state.xf) {
-    state.settings.lightX = Math.round((px - state.xf.ox) / state.xf.k);
-    state.settings.lightY = Math.round((py - state.xf.oy) / state.xf.k);
-    writeControls(); saveSettings(); scheduleRun(0);
-    return;
+  if (touch) {
+    fingers.set(e.pointerId, [e.clientX, e.clientY]);
+    if (fingers.size > 1) {   // a second finger: no tap or long-press, and the tab drag ends where it got to
+      cancelPress(); press = null; commitDrag();
+      if (state.view === '3d' && fingers.size === 2) { state.orbit = null; state.pinch = { spread: fingerSpread(), dist: state.cam.dist }; }
+      return;
+    }
+  }
+  canvas.setPointerCapture(e.pointerId);   // keep getting moves when the drag leaves the canvas
+  if (state.view === '3d') { state.orbit = { id: e.pointerId, x: e.clientX, y: e.clientY, yaw: state.cam.yaw, pitch: state.cam.pitch }; return; }
+  if (!touch && e.shiftKey && canMoveLight()) { moveLightTo(px, py); return; }
+  const hit = tabView() ? hitTab(px, py) : null;
+  if (touch) {
+    const p = press = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp, timer: null, fire: null };
+    if (hit || canMoveLight()) {
+      p.fire = () => {
+        cancelPress();
+        p.fire = null; p.fired = true;
+        state.drag = null;
+        if (hit) removeTab(hit); else moveLightTo(px, py);
+      };
+      p.timer = setTimeout(p.fire, LONG_PRESS_MS);
+    }
   }
   if (!tabView()) return;
-  const hit = hitTab(px, py);
   state.sel = hit ? { id: hit.id, idx: hit.idx } : null;
   if (hit) { state.drag = { id: hit.id, idx: hit.idx, moved: false }; state.selStrip = hit.id; $('resetStripTabs').disabled = false; }
   paint();
 });
-window.addEventListener('mousemove', (e) => {
+canvas.addEventListener('pointermove', (e) => {
+  if (fingers.has(e.pointerId)) fingers.set(e.pointerId, [e.clientX, e.clientY]);
+  if (state.pinch) {
+    if (fingers.size >= 2) {
+      state.cam.dist = Math.max(0.3, Math.min(6, state.pinch.dist * state.pinch.spread / Math.max(1, fingerSpread())));
+      paint();
+    }
+    return;
+  }
+  if (press && press.id === e.pointerId) {
+    // until a finger has moved past the slop it is a tap or a long-press, not a drag
+    if (Math.hypot(e.clientX - press.x, e.clientY - press.y) <= TAP_SLOP) return;
+    cancelPress(); press = null;
+  }
   if (state.orbit) {
+    if (state.orbit.id !== e.pointerId) return;
     state.cam.yaw = state.orbit.yaw - (e.clientX - state.orbit.x) * 0.008;
     state.cam.pitch = Math.max(0.05, Math.min(1.5, state.orbit.pitch + (e.clientY - state.orbit.y) * 0.006));
     paint();
@@ -885,33 +992,41 @@ window.addEventListener('mousemove', (e) => {
   state.drag.moved = true;
   paint();
 });
-window.addEventListener('mouseup', () => {
+function endPointer(e) {
+  fingers.delete(e.pointerId);
+  if (state.pinch) { if (fingers.size < 2) state.pinch = null; return; }   // the finger left over does not orbit
+  const p = press && press.id === e.pointerId ? press : null;
+  cancelPress(); press = null;
   state.orbit = null;
-  const d = state.drag;
-  state.drag = null;
-  if (d && d.moved) {
-    const r = findRun(d.id);
-    // the dragged position is already in r.tabs; commit them all as the edit
-    const us = r.tabs.map((t) => t.u);
-    const moved = us[d.idx];
-    editTabs(d.id, () => us);
-    state.sel = { id: d.id, idx: us.slice().sort((a, b) => a - b).indexOf(moved) };
+  commitDrag();
+  // a quick touch that never moved is a tap; two in a row on a wall add a tab
+  if (p && !p.fired && e.type === 'pointerup' && e.timeStamp - p.t < LONG_PRESS_MS && tabView()) {
+    if (lastTap && e.timeStamp - lastTap.t < DOUBLE_TAP_MS && Math.hypot(p.x - lastTap.x, p.y - lastTap.y) < 3 * TAP_SLOP) {
+      lastTap = null;
+      const [px, py] = eventPos(e);
+      addTabAt(px, py);
+    } else lastTap = { t: e.timeStamp, x: p.x, y: p.y };
   }
-});
+}
+canvas.addEventListener('pointerup', endPointer);
+canvas.addEventListener('pointercancel', endPointer);   // e.g. the browser took the touch to scroll
 canvas.addEventListener('dblclick', (e) => {
-  if (!tabView()) return;
-  const [px, py] = eventPos(e);
-  const hit = hitRun(px, py);
-  if (hit) editTabs(hit.id, (us) => [...us, hit.u].sort((a, b) => a - b));
+  if (!tabView() || lastPointerType === 'touch') return;   // touch handles its own double-tap
+  addTabAt(...eventPos(e));
 });
 canvas.addEventListener('contextmenu', (e) => {
+  if (lastPointerType === 'touch') {
+    // a long-press: act on it now (the browser may cancel the pointer right
+    // after showing a menu) and keep the browser's menu away
+    e.preventDefault();
+    if (press && press.fire) press.fire();
+    return;
+  }
   if (!tabView()) return;
-  const [px, py] = eventPos(e);
-  const hit = hitTab(px, py);
+  const hit = hitTab(...eventPos(e));
   if (!hit) return;
   e.preventDefault();
-  state.sel = null;
-  editTabs(hit.id, (us) => us.filter((_, i) => i !== hit.idx));
+  removeTab(hit);
 });
 canvas.addEventListener('wheel', (e) => {
   if (state.view !== '3d') return;
