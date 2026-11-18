@@ -107,6 +107,8 @@
   .seg button[aria-pressed=true] { background: var(--accent); color: #10131a; font-weight: 600; }
   .viewhint { color: var(--dim); opacity: .75; font-size: 12px; }
   .viewbar label.check { margin: 0 4px; }
+  #sensTolBox { display: flex; align-items: center; gap: 4px; color: var(--dim); font-size: 12px; }
+  #sensTolBox input { width: 3.5em; }
   .viewbar label.check[hidden] { display: none; }
 
   .stage {
@@ -300,9 +302,14 @@
       <button data-view="3d">3D</button>
       <button data-view="strips">Strips</button>
       <button data-view="sheets">Sheets</button>
+      <button data-view="sensitivity" title="How much the shadow would change if the real light ends up slightly off from this one">Light sensitivity</button>
     </div>
     <select id="planColor" title="Color the walls by"><option value="height">Color: height</option><option value="turn">Color: tab-ability</option></select>
     <select id="sheetPick" hidden></select>
+    <span id="sensTolBox" hidden>
+      <span data-light="point">+-<input id="sensTolMm" type="number" step="1" min="0" title="How far off in x, y and z the real point light might land">mm</span>
+      <span data-light="dir">+-<input id="sensTolDeg" type="number" step="0.5" min="0" title="How far off in azimuth and elevation the real light's aim might land">deg</span>
+    </span>
     <label class="check" id="rulersBox"><input type="checkbox" id="rulers"> Rulers</label>
     <span class="viewhint" id="viewHint"></span>
     <span class="spacer"></span>

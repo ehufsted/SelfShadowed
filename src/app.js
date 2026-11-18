@@ -11,6 +11,7 @@ import { generateSample } from './app/samples.js';
 import { draw3D, defaultCamera } from './app/preview3d.js';
 import { KINDS, KIND_CODES, describeGroup } from './core/diagnose.js';
 import { filterById, normalizeFilters } from './core/filters.js';
+import { lightSensitivity, fringeFraction } from './core/lightTolerance.js';
 
 /** Shadow-check colors for each kind of miss (see core/diagnose.js). */
 const MISS_COLORS = {
@@ -43,6 +44,7 @@ const state = {
   xf: null,           // the current view's transform, for hit tests
   rulers: loadUi().rulers === true,
   missSel: null,      // index of the selected miss group
+  sensTol: { mm: loadUi().sensTolMm || 5, deg: loadUi().sensTolDeg || 2 },   // light sensitivity sweep
 };
 
 function loadSettings() {
@@ -61,7 +63,11 @@ function loadUi() {
   try { return JSON.parse(localStorage.getItem(STORE + '.ui') || '{}'); } catch { return {}; }
 }
 function saveUi() {
-  try { localStorage.setItem(STORE + '.ui', JSON.stringify({ rulers: state.rulers })); } catch { /* fine */ }
+  try {
+    localStorage.setItem(STORE + '.ui', JSON.stringify({
+      rulers: state.rulers, sensTolMm: state.sensTol.mm, sensTolDeg: state.sensTol.deg,
+    }));
+  } catch { /* fine */ }
 }
 
 function saveSettings() {
@@ -317,6 +323,17 @@ $('planColor').addEventListener('change', paint);
 $('sheetPick').addEventListener('change', () => { state.sheet = parseInt($('sheetPick').value, 10); paint(); });
 window.addEventListener('resize', () => paint());
 
+$('sensTolMm').value = state.sensTol.mm;
+$('sensTolDeg').value = state.sensTol.deg;
+$('sensTolMm').addEventListener('change', () => {
+  const v = parseFloat($('sensTolMm').value);
+  if (isFinite(v) && v >= 0) { state.sensTol.mm = v; saveUi(); paint(); }
+});
+$('sensTolDeg').addEventListener('change', () => {
+  const v = parseFloat($('sensTolDeg').value);
+  if (isFinite(v) && v >= 0) { state.sensTol.deg = v; saveUi(); paint(); }
+});
+
 function buildSheetPick() {
   const sel = $('sheetPick'), res = state.result;
   sel.innerHTML = res.sheets.map((sh, i) => `<option value="${i}">${i === 0 ? 'Ground sheet' : `Strips ${i}`}${sh.oversize ? ' (oversize)' : ''}</option>`).join('');
@@ -344,11 +361,13 @@ const HINTS = {
   '3d': 'Drag to orbit · wheel to zoom',
   strips: 'Each strip flat, as cut (engraved face up). Red under the floor line: too curved for a tab. Drag, double-click and right-click tabs as in the plan.',
   sheets: 'Green: engrave · blue: slots · red: outlines',
+  sensitivity: 'Average shading over a sweep of lights near this one (see the tolerance, left): white/black where every light in the sweep agrees, orange where it depends on exactly where the real light ends up',
 };
 
 function paint() {
   $('planColor').hidden = state.view !== 'plan';
   $('sheetPick').hidden = state.view !== 'sheets';
+  $('sensTolBox').hidden = state.view !== 'sensitivity';
   $('rulersBox').hidden = state.view === '3d' || state.view === 'strips';
   const screenHints = {
     shadow: "The screen's shadow lines as they fall; the footer's tone error compares them, averaged at the screen's scale, with the image's gray",
@@ -367,6 +386,7 @@ function paint() {
   else if (state.view === 'shadow') paintPlan(res, sw, sh, true);
   else if (state.view === '3d') { const ctx = sizeCanvas(sw, sh); draw3D(ctx, res, state.cam, sw, sh); state.xf = null; }
   else if (state.view === 'strips') paintStrips(res, sw);
+  else if (state.view === 'sensitivity') paintSensitivity(res, sw, sh);
   else paintSheet(res, sw, sh);
 }
 
@@ -590,6 +610,51 @@ function paintImage(res, sw, sh) {
     ctx.stroke();
   }
   drawRulers(ctx, f.ox, f.oy, f.k, res.plan.W, res.plan.H);
+}
+
+/**
+ * How much the shadow would change if the real light lands a little off from
+ * this one (core/lightTolerance.js): a sweep of nearby lights over the walls
+ * as built, cached on the result until the tolerance or light type changes.
+ */
+function ensureSensitivity(res) {
+  const s = state.settings, tol = s.lightType === 'dir' ? state.sensTol.deg : state.sensTol.mm;
+  const key = `${s.lightType}:${tol}`;
+  if (res._sens && res._sens.key === key) return res._sens.data;
+  const grid = { ...res.plan, dark: res.dark };
+  const tolSpec = s.lightType === 'dir' ? { az: tol, elev: tol } : { dx: tol, dy: tol, dz: tol };
+  const data = lightSensitivity(grid, res.runs, s, tolSpec, 3);
+  res._sens = { key, data };
+  return data;
+}
+
+/** The average-shading image over the sensitivity sweep, plus its worst-case score. */
+function paintSensitivity(res, sw, sh) {
+  const f = planFit(res, sw, sh);
+  const ctx = sizeCanvas(f.cw, f.ch);
+  state.xf = { kind: 'plan', ...f };
+  const X = (x) => f.ox + x * f.k, Y = (y) => f.oy + y * f.k;
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, f.cw, f.ch);
+  const sens = ensureSensitivity(res);
+  const img = rasterImage(res, (i) => {
+    const v = sens.avg[i];
+    // reliably shaded or not, across the whole sweep: gray, by how dark.
+    // in between: orange, brighter the less the sweep agrees (0.5 brightest)
+    if (v > 0.02 && v < 0.98) { const t = 1 - 2 * Math.abs(v - 0.5); return [255, Math.round(170 - 90 * t), 30]; }
+    const g = Math.round(255 * (1 - v));
+    return [g, g, g];
+  });
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(img, X(0), Y(0), res.plan.W * f.k, res.plan.H * f.k);
+  ctx.strokeStyle = '#999';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(X(0), Y(0), res.plan.W * f.k, res.plan.H * f.k);
+  drawLight(ctx, res, f, X, Y);
+  drawRulers(ctx, f.ox, f.oy, f.k, res.plan.W, res.plan.H);
+  const fringe = fringeFraction(sens.avg, res.dark);
+  $('viewHint').textContent = `Worst IoU in the sweep: ${sens.worst.iou.toFixed(3)} (nominal ${sens.nominal.iou.toFixed(3)}) · ` +
+    `${(100 * fringe).toFixed(1)}% of the black is not reliably shaded across it · orange: depends on exactly where the real light ends up`;
 }
 
 /** Rings at the walls the misses trace back to; the selected one large. */
