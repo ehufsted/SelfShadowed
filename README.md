@@ -59,30 +59,6 @@ the threshold against.
     blurred to the screen's scale (as the eye averages lines into gray), and their mean
     difference. *Tone bias* is whether the screen comes out darker (+) or lighter (−) overall.
 
-### Perforations
-
-With **Black & white**, *Perforations → Slots* cut vertical slots in the walls, so their
-shadows carry the image's tones instead of solid black, as stripes running away from each
-wall.
-
-A wall works like a projector. Each point on its face lands at one point in its shadow:
-along the wall maps across the shadow, and up the wall maps out from its foot. So each slot
-column, every *Slot pitch* along the wall, is cut into segments *Slot length* long as they
-land on the floor, bridged by the min web. Each segment is as wide as the tone along its
-strip of floor needs.
-
-The slots are sized and placed with the metal in mind:
-
-- **Metal thickness:** each cut is enlarged for the metal's thickness at its light angle, so
-  the opening the light sees is the one intended.
-- **Strength:** slots keep a *Min web* between them, and stay out of the solid bands along
-  the floor line and top edge, a deeper band over each tab, the bends, the strip ends and
-  the engraving.
-
-The shadow check casts each wall's shadow minus the light through its slots, and the footer
-shows the tone error against the image's tones inside the black. (The 3D view doesn't show
-the slots yet.)
-
 ## The light
 
 - **Point** (a lamp): its position in mm from the image's top-left corner, plus its height
@@ -240,9 +216,6 @@ reference scripts/     the MATLAB prototype
 
 ## Future features
 
-- **Halftoning by perforating the walls.** Holes let light through the walls, so the
-  shadows get grays as well as black and white. The strip model keeps its outline separate
-  from its inner cuts, so perforations can be added as inner cuts on the strip sheets.
 - Correcting heights for walls that shade other walls.
 - Putting the wall thickness on the shadow side rather than centering it.
 - Nesting strips more tightly than shelf packing does.

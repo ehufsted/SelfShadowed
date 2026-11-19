@@ -157,8 +157,6 @@ function showLightRows() {
   for (const el of document.querySelectorAll('[data-light]')) el.hidden = el.dataset.light !== state.settings.lightType;
   for (const el of document.querySelectorAll('[data-inner]')) el.hidden = !el.dataset.inner.split(' ').includes(state.settings.innerStyle);
   for (const el of document.querySelectorAll('[data-tone]')) el.hidden = el.dataset.tone !== state.settings.toneMode;
-  const perf = state.settings.toneMode === 'threshold' ? state.settings.perforate : 'off';
-  for (const el of document.querySelectorAll('[data-perf]')) el.hidden = !el.dataset.perf.split(' ').includes(perf);
 }
 // ------------------------------------------------------------------ filters
 /** The Filters section: one card per filter, in chain order, built from the registry. */
@@ -381,9 +379,7 @@ function paint() {
     plan: "The image's gray under the screen's walls · edit tabs as usual",
   };
   const tm = state.result && state.result.toneMode;
-  const perfHint = tm === 'perforated' && state.view === 'shadow'
-    ? "The walls' shadows with the light their holes let through; the footer's tone error compares them, averaged, with the image's tones inside the black" : null;
-  $('viewHint').textContent = perfHint || (tm === 'lines' && screenHints[state.view]) || HINTS[state.view];
+  $('viewHint').textContent = (tm === 'lines' && screenHints[state.view]) || HINTS[state.view];
   const res = state.result;
   // stacked (phone) layout: views fit the stylesheet's stage height, read off
   // #stageProbe, and the stage then hugs the drawing (below)
@@ -505,9 +501,7 @@ function paintPlan(res, sw, sh, check) {
   ctx.fillRect(0, 0, f.cw, f.ch);
   // built once per result, not on every paint (a drag repaints per mousemove)
   const key = check ? '_checkImg' : '_planImg';
-  // a screen, or perforated walls: the shadow check shows the cast shadow itself
-  // (black-for-black misses mean nothing there); a screen's plan shows its gray
-  const lines = res.toneMode !== 'threshold' && res.gray && (check || res.toneMode === 'lines');
+  const lines = res.toneMode === 'lines' && res.gray;
   const img = res[key] || (res[key] = lines
     // a screen: its cast lines over white, or the gray it should average to
     ? rasterImage(res, check ? (i) => (res.shadow[i] ? [55, 55, 60] : [255, 255, 255])
@@ -757,16 +751,6 @@ function paintStrips(res, sw) {
       if (t.manual) { ctx.strokeStyle = '#7f7fff'; ctx.lineWidth = 1.5; ctx.strokeRect(a - 1.5, Y(0) - 1.5, b + 3, T * k + 3); }
       if (state.sel && state.sel.id === r.id && state.sel.idx === idx) { ctx.strokeStyle = '#e39820'; ctx.lineWidth = 2; ctx.strokeRect(a - 3, Y(0) - 3, b + 6, T * k + 6); }
     });
-    // perforations
-    if (flat.holes && flat.holes.length) {
-      ctx.fillStyle = '#ffffff';
-      ctx.strokeStyle = '#3355cc'; ctx.lineWidth = 0.6;
-      for (const p of flat.holes) {
-        ctx.beginPath();
-        p.xs.forEach((x, i) => (i ? ctx.lineTo(X(x), Y(p.ys[i])) : ctx.moveTo(X(x), Y(p.ys[i]))));
-        ctx.closePath(); ctx.fill(); ctx.stroke();
-      }
-    }
     // engraving
     ctx.strokeStyle = '#00a000'; ctx.lineWidth = 1;
     for (const p of flat.engrave) {
@@ -1039,7 +1023,7 @@ canvas.addEventListener('wheel', (e) => {
 function updateStats() {
   const res = state.result, st = res.stats, sc = res.score;
   const pct = (v) => `${(100 * v).toFixed(1)}%`;
-  const screen = res.toneMode !== 'threshold';   // a line screen or perforated walls: scored by tone
+  const screen = res.toneMode === 'lines';
   // a screen is scored by tone (averaged at its own scale), not black-for-black
   $('sScoreLabel').textContent = screen ? 'tone error' : 'IoU';
   $('sMissedLabel').textContent = screen ? 'tone bias' : 'missed';
@@ -1060,8 +1044,6 @@ function updateStats() {
   $('sTabs').textContent = st.badTabs ? `${st.tabs} (${st.badTabs} flagged)` : String(st.tabs);
   $('sTabs').className = st.badTabs ? 'warn' : '';
   $('sSheets').textContent = String(st.sheets);
-  $('sHolesBox').hidden = !st.holes;
-  $('sHoles').textContent = String(st.holes || 0);
   $('warnings').innerHTML = res.warnings.map((w) => `<li>${w.replace(/</g, '&lt;')}</li>`).join('');
   buildMissList();
   for (const id of ['exportSVG', 'exportDXF', 'guide']) $(id).disabled = !res.runs.length;

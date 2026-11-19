@@ -141,12 +141,12 @@ function toWalls(pts, light, s, maxLen) {
  * The screen's shadow check: cast shadow vs target darkness, both blurred to
  * the screen's scale. Also returns the blurred shadow as gray, for display.
  */
-export function toneScore(M, shadow, s, target = null, scaleMm = s.screenMm) {
+export function toneScore(M, shadow, s) {
   const { w, h, dpx } = M;
-  const d = target || darknessSampler(M, s).d;
+  const { d } = darknessSampler(M, s);
   const A = makeImage(w, h), D = makeImage(w, h);
   for (let i = 0; i < w * h; i++) { A.data[i] = shadow[i]; D.data[i] = d[i]; }
-  const sigma = (0.6 * Math.max(1, scaleMm)) / dpx;
+  const sigma = (0.6 * Math.max(1, s.screenMm)) / dpx;
   const a = blurGaussian(A, sigma).data, b = blurGaussian(D, sigma).data;
   let err = 0, bias = 0;
   for (let i = 0; i < w * h; i++) { err += Math.abs(a[i] - b[i]); bias += a[i] - b[i]; }

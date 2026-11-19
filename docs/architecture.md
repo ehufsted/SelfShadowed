@@ -197,8 +197,6 @@ with IoU above 0.9.
 
 ## Deferred and future
 
-- Perforated walls for halftone grays. Strip sheets keep `inner` separate from `outlines`
-  for this.
 - Iterative correction for shadows falling on walls.
 - Wall thickness on the shadow side.
 - A light holder.
