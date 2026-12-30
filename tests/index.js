@@ -18,6 +18,8 @@ import * as innerWalls from './core.innerWalls.js';
 import * as gridWalls from './core.gridWalls.js';
 import * as screen from './core.screen.js';
 import * as lightTolerance from './core.lightTolerance.js';
+import * as penumbra from './core.penumbra.js';
+import * as files from './core.files.js';
 import * as pipeline from './pipeline.js';
 
 export const SECTIONS = [
@@ -37,6 +39,8 @@ export const SECTIONS = [
   ['core.gridWalls', gridWalls],
   ['core.screen', screen],
   ['core.lightTolerance', lightTolerance],
+  ['core.penumbra', penumbra],
+  ['core.files', files],
   ['pipeline', pipeline],
 ];
 

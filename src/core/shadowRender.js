@@ -17,6 +17,7 @@
 // it leaves out is shadow falling ON walls, which the floor never sees.)
 
 import { shadowDir, shadowFor } from './shadowHeight.js';
+import { toneScore } from './screen.js';
 
 /** Fill a convex polygon (mm) into mask at pixel centers. */
 function fillConvex(mask, w, h, dpx, xs, ys) {
@@ -98,3 +99,22 @@ export function compareShadow(shadow, target) {
     darkPx: t,
   };
 }
+
+/**
+ * A shadow judged the way its tone mode is: black for black (IoU) in threshold
+ * mode, by averaged tone (screen.js toneScore) for a line screen. The measure
+ * the mode does not use is NaN.
+ * @param {{dark, gray?, field?, w, h, dpx}} M
+ * @param {ArrayLike<number>} shadow  1 (or a fraction, for a soft shadow) = shaded
+ * @param {object} s  merged settings (toneMode, and toneScore's)
+ */
+export function judgeShadow(M, shadow, s) {
+  if (s.toneMode === 'lines') {
+    const t = toneScore(M, shadow, s);
+    return { iou: NaN, missed: NaN, extra: NaN, toneErr: t.toneErr, toneBias: t.toneBias };
+  }
+  return { ...compareShadow(shadow, M.dark), toneErr: NaN, toneBias: NaN };
+}
+
+/** Whether score a is worse than score b, by the measure its tone mode uses. */
+export const worseScore = (a, b) => (isNaN(a.iou) ? a.toneErr > b.toneErr : a.iou < b.iou);

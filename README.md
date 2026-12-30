@@ -25,6 +25,16 @@ then open:
 - <http://localhost:8080/> for the app
 - <http://localhost:8080/verify.html> for the verification harness
 
+## Projects
+
+*Save project* writes one `.selfshadowed.json` file with the image (as a lossless PNG),
+every setting, your tab edits and the view settings (rulers, sensitivity tolerance, light
+size). *Open project*, or dropping a project file on the image box, brings it all back.
+A setting added since the file was saved takes its default.
+
+The browser also remembers your settings between visits, but not your tab edits, which
+belong to one image. Only a project file keeps those.
+
 ## Filters
 
 The **Filters** section works on the grayscale image before the threshold. Tick a filter to
@@ -103,6 +113,28 @@ where the guide says.
   - It shows the strip's tabs, its bend notches and its engraving.
   - A red band below the floor line marks where no tab can go.
 - **Sheets:** the ground sheet and the stock sheets, with the strips packed onto them.
+- **Soft shadow:** the shadow from a light that has a size, as real ones do. The size is in
+  the view bar: a lamp's emitting part across, in mm, or a directional light's angular size,
+  in degrees (the sun is 0.53°).
+  - Near its edges, a floor point sees part of the light, so the edge blurs into a
+    penumbra. The base of a wall is always sharp, and the blur grows toward the shadow's
+    tip, so tall walls under a low or close light blur most.
+  - The hint gives the IoU where at least half the light is hidden, next to the point
+    light's, and how much of the black ends up under less than half shade.
+  - It also gives the widest blur at any shadow's tip, from geometry, and rings that spot.
+    For a lamp of size D, that is D · d / (Lz − h), where d runs from the wall's top to its
+    shadow's tip. For the sun it is θ · h / sin²(elevation).
+- **Light sensitivity:** how much the shadow changes if the real light ends up a little off
+  from where it was designed for: ± mm in x, y and z for a lamp, ± degrees in azimuth and
+  elevation for the sun (the tolerance is in the view bar).
+  - The walls are re-cast from a 3 × 3 (× 3) grid of nearby lights. Gray is shaded by
+    every light in the sweep (or by none), and orange depends on where the light really is.
+  - The hint gives the worst score in the sweep against the nominal one, and how much of
+    the black is not reliably shaded.
+  - A line screen is judged by its tone error instead of IoU.
+
+The soft shadow and the sweep run in the worker. They take a moment on a big image, and are
+kept until the next rebuild.
 
 **Rulers** (a checkbox in the view bar) mark millimetres along the top and left edges of the
 Image, Plan, Shadow check and Sheets views:
@@ -168,8 +200,9 @@ Export first asks for confirmation when anything would be cut wrong:
 When most of the shadow check's miss is black against the image edge, the Shadow misses
 panel offers a one-click *Turn on frame walls*.
 
-- **SVG or DXF:** one file per sheet (the ground sheet and every stock sheet of strips), in
-  true millimeters. There are three layers, which should be cut in this order:
+- **SVG or DXF:** one zip, holding a file per sheet (the ground sheet and every stock sheet
+  of strips) and the assembly guide. The sheets are in true millimeters, with three layers,
+  which should be cut in this order:
   1. engrave (green; DXF layer `ENGRAVE`): part numbers, arrows, bend lines
   2. inner (blue; `INNER`): the ground sheet's slots
   3. outline (red; `OUTLINE`): last, so no part drops out before its holes are cut
@@ -194,6 +227,17 @@ powershell -ExecutionPolicy Bypass -File run-tests.ps1 -Only core.tabs,pipeline
 
 With Node or Deno installed, `node run-tests.mjs` runs the same checks.
 
+The harness cannot wait for the app's worker, so the app itself has a UI test of its own:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File run-ui-tests.ps1
+```
+
+This opens the app in headless Chrome or Edge and drives it over the DevTools protocol
+(`tests/ui.js`). It covers the views, the soft shadow and light sweeps, project save and
+open, and export. Downloads are caught rather than saved. `-Screenshot out.png` saves the
+page as the test leaves it.
+
 ## Layout
 
 ```
@@ -201,15 +245,21 @@ index.html      app shell
 verify.html     harness shell
 run-tests.ps1   headless runner, no installs (Chrome or Edge)
 run-tests.mjs   headless runner (node/deno)
+run-ui-tests.ps1  drives the app itself headless (tests/ui.js)
 serve.ps1       zero-install static server
 src/
-  app.js        UI wiring, the only file that touches the DOM
-  app/          samples, 3D preview
-  worker.js     runs pipeline.js off the main thread, caching the geometry stage
+  app.js        entry: wires the app/ modules together
+  app/          the UI, the only code that touches the DOM: state, compute (the
+                worker), controls, paint (the views), interaction, panels, files
+                (images, projects, export), samples, 3D preview
+  worker.js     runs pipeline.js off the main thread, caching the geometry stage;
+                also the soft shadow and light sweeps
   pipeline.js   image -> mask -> boundaries -> heights | strips -> tabs -> sheets -> check
   shim/         image resize and blur (from HalftoneCuttable)
-  core/         one module per stage, plus SVG, DXF, labels, guide
-tests/          one module per area; runner.js has no DOM, report.js paints
+  core/         one module per stage, plus SVG, DXF, labels, guide, zip, project
+                files, light tolerance and penumbra
+tests/          one module per area; runner.js has no DOM, report.js paints; ui.js
+                drives the app
 docs/architecture.md   the geometry and invariants; read before changing core/
 reference scripts/     the MATLAB prototype
 ```
@@ -222,9 +272,5 @@ reference scripts/     the MATLAB prototype
 - **Join flaps.** Split strips and closed loops butt together at their join numbers today.
   A short overlap flap on one end, with a matching slot or glue area on the other, would make
   joins stronger and self-aligning.
-- **Robustness to light placement.** Re-run the shadow check with the light moved by a few mm
-  or degrees, and colour the edges that degrade first. Optionally estimate the penumbra
-  (soft edge) for a given emitter size. Together these show how precisely the light must be
-  placed.
 - **An alignment jig or light holder:** an engraved mark or cut-out that fixes the light's
   position relative to the ground sheet.

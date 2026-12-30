@@ -163,6 +163,27 @@ Skipping a point because it is too close to a boundary wall leaves at most a sli
 (clear − overlap) unshaded. The marked stretches become walls through `innerWalls.wallAlong`,
 the same as traced paths.
 
+### Re-casting the built walls
+
+Two checks take the walls as built (a fixed cut shape) and re-cast them from other lights.
+Both run in the worker on the last run's walls (`{type: 'sweep'}`), and the app keeps the
+answer on that result.
+
+- **Light tolerance** (`core/lightTolerance.js`): the real light is only ever near the
+  design light. A 3 × 3 × 3 grid of point lights (±mm in x, y, z) or 3 × 3 aims (±degrees in
+  azimuth, elevation) gives the average shading per pixel and the worst score.
+- **Penumbra** (`core/penumbra.js`): a real light has a size. An area light is the mean of
+  point lights over it, so the soft shadow is the mean of `renderShadow` over 16 sunflower
+  samples of the emitter: a disk of the lamp's diameter, facing the plan's center, or a
+  cone of the sun's angular size. `tipBlur` gives the same blur from geometry. A wall's
+  base is sharp, and at its shadow's tip the blur across the ray is
+  D · d / (Lz − h) for a lamp (d from the wall's top to the tip) and θ · h / sin² e for the
+  sun. The harness checks the measured blur against it.
+
+Both judge a shadow with `shadowRender.judgeShadow`: IoU against the black in threshold
+mode, and the tone error (blurred to the screen's scale) for a line screen, which has no
+black to match.
+
 ### Which face is which
 
 Walls run with white (the lit side) on their left. The flat strip is drawn with u
@@ -195,9 +216,16 @@ straight edge lies exactly on a pixel boundary and shadow lengths come out exact
 acceptance check is `pipeline`: on the samples, the walls' cast shadow matches the black
 with IoU above 0.9.
 
+The harness runs on the main thread and cannot wait for the worker, so `tests/ui.js`
+(run by `run-ui-tests.ps1`) drives the app itself over the DevTools protocol: the views,
+the sweeps, project files and export.
+
 ## Deferred and future
 
-- Iterative correction for shadows falling on walls.
-- Wall thickness on the shadow side.
-- A light holder.
-- Tighter nesting than shelf packing.
+The README's *Future features* is the list. In short:
+
+- iterative correction for shadows falling on walls;
+- wall thickness on the shadow side;
+- tighter nesting than shelf packing;
+- join flaps;
+- a light holder or alignment jig.

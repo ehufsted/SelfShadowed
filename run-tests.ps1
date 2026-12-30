@@ -3,7 +3,7 @@
 # the results as text.
 #
 #   powershell -ExecutionPolicy Bypass -File run-tests.ps1
-#   powershell -ExecutionPolicy Bypass -File run-tests.ps1 -Only core.relief,pipeline
+#   powershell -ExecutionPolicy Bypass -File run-tests.ps1 -Only core.tabs,pipeline
 #
 # Exits 0 when every check passes, 1 when any fails or a section throws, 2
 # when it cannot run (no browser, or the server did not start).

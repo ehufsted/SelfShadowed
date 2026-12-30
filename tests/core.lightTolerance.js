@@ -12,6 +12,11 @@ const kit = (M, s) => buildKit(geometryFromMask(M, s), s);
 const gridOf = (res) => ({ ...res.plan, dark: res.dark });
 
 export function run() {
+  runLights();
+  runScreen();
+}
+
+function runLights() {
   section('core.lightTolerance', "The walls are cut to a fixed shape; only the real light's position or " +
     'aim can be off from the design. A sweep of nearby lights over the finished walls shows how much ' +
     'that costs, pixel by pixel (the average shaded fraction) and worst-case (the lowest IoU in the sweep).');
@@ -75,4 +80,19 @@ export function run() {
   check('a shallow light (15 deg) is more sensitive to the same +-2 degree aim error than a steeper one (35 deg)',
     shallowRes.score.iou - shallow.worst.iou > dr.score.iou - dTight.worst.iou,
     `IoU drop at 35 deg: ${num(dr.score.iou - dTight.worst.iou)}; at 15 deg: ${num(shallowRes.score.iou - shallow.worst.iou)}`);
+}
+
+/** A line screen has no black to match: its sweep is judged by tone. */
+function runScreen() {
+  const s = { widthMm: 120, maxDim: 120, lightType: 'dir', lightAz: 270, lightElev: 40, toneMode: 'lines', screenMm: 6, maxH: 30 };
+  const gray = maskOf(120, 60, 1, (x) => x > 30 && x < 90, 4);   // a soft dark band
+  const geo = geometryFromMask(gray, s);
+  const res = buildKit(geo, s);
+  const sw = lightSensitivity(geo.M, res.runs, s, { az: 3, elev: 3 }, 3);
+  check('a line screen\'s sweep is scored by tone error, not IoU: the worst is no better than nominal',
+    isNaN(sw.worst.iou) && sw.worst.toneErr >= sw.nominal.toneErr && Math.abs(sw.nominal.toneErr - res.score.toneErr) < 1e-9,
+    `tone error ${num(sw.nominal.toneErr)} nominal, ${num(sw.worst.toneErr)} worst`);
+  const f = fringeFraction(sw.avg, null);
+  check('...and its fringe is measured over what the sweep shades, not over a black it does not have',
+    f > 0 && f < 1, `${num(100 * f, 1)}% of the shaded area changes across the sweep`);
 }

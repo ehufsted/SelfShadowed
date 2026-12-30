@@ -59,16 +59,3 @@ export function sheetSVG(sheet, opts = {}) {
   parts.push('</g>', '</svg>');
   return parts.join('\n');
 }
-
-/** Trigger a download of any text. The only DOM-touching function in core/. */
-export function downloadFile(text, filename, type) {
-  const blob = new Blob([text], { type });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}

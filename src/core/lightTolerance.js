@@ -12,7 +12,8 @@
 // one. The grid's corners and mid-points cover that without needing a fine sweep.
 
 import { makeLight } from './shadowHeight.js';
-import { renderShadow, compareShadow } from './shadowRender.js';
+import { renderShadow, judgeShadow, worseScore } from './shadowRender.js';
+import { withDefaults } from './units.js';
 
 /** n evenly spaced values across [-tol, tol] (n odd keeps 0, the nominal light, in it). */
 function levels(tol, n) {
@@ -56,18 +57,21 @@ export function sweepLights(s, tol, n = 3) {
 
 /**
  * How the walls as built hold up across a sweep of nearby lights.
- * @param {{w, h, dpx, W, H, dark}} M
+ * @param {{w, h, dpx, W, H, dark}} M  (and gray or field, to judge a line screen)
  * @param {Array<{xs, ys, h}>} runs  the walls as built (fixed; only the light moves)
- * @param {object} s  nominal settings
+ * @param {object} settings  the nominal light, and toneMode
  * @param {object|number} tol  see sweepLights
  * @param {number} n  samples per axis
  * @returns {{avg: Float64Array, nominal, worst, scores, n: number}}
  *   avg[i] is the fraction of the sweep's lights that shade pixel i: 1 where the
  *   shade is certain whatever the light's real position, down toward 0 where it
  *   depends on exactly where the light ends up. `worst` is the sweep light (and
- *   its score) with the lowest IoU; `nominal` is the score at the design light.
+ *   its score) that comes out worst: the lowest IoU, or for a line screen the
+ *   highest tone error (shadowRender.judgeShadow). `nominal` is the score at
+ *   the design light.
  */
-export function lightSensitivity(M, runs, s, tol, n = 3) {
+export function lightSensitivity(M, runs, settings, tol, n = 3) {
+  const s = withDefaults(settings);
   const lights = sweepLights(s, tol, n);
   const avg = new Float64Array(M.w * M.h);
   const scores = [];
@@ -75,20 +79,25 @@ export function lightSensitivity(M, runs, s, tol, n = 3) {
   for (const ls of lights) {
     const shadow = renderShadow(runs, makeLight(ls), M);
     for (let i = 0; i < avg.length; i++) avg[i] += shadow[i];
-    const sc = { ...compareShadow(shadow, M.dark), settings: ls };
+    const sc = { ...judgeShadow(M, shadow, s), settings: ls };
     scores.push(sc);
-    if (!worst || sc.iou < worst.iou) worst = sc;
+    if (!worst || worseScore(sc, worst)) worst = sc;
   }
   for (let i = 0; i < avg.length; i++) avg[i] /= lights.length;
-  const nominal = compareShadow(renderShadow(runs, makeLight(s), M), M.dark);
+  const nominal = judgeShadow(M, renderShadow(runs, makeLight(s), M), s);
   return { avg, nominal, worst, scores, n: lights.length };
 }
 
-/** Fraction of the target black that is NOT reliably shaded across the sweep (avg < threshold). */
+/**
+ * Fraction of the target black that is NOT reliably shaded across the sweep
+ * (avg < threshold). With no target (dark = null: a line screen, judged by
+ * tone, has no black to match), the fraction of everything the sweep shades
+ * at all that it does not shade reliably.
+ */
 export function fringeFraction(avg, dark, threshold = 0.98) {
   let t = 0, fringe = 0;
-  for (let i = 0; i < dark.length; i++) {
-    if (!dark[i]) continue;
+  for (let i = 0; i < avg.length; i++) {
+    if (dark ? !dark[i] : !(avg[i] > 1 - threshold)) continue;
     t++;
     if (avg[i] < threshold) fringe++;
   }
